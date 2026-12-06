@@ -1,0 +1,123 @@
+# qrisk — On-Chain Quantum Risk Scanner (v0.1 MVP)
+
+> **What it does:** feed in a BTC / ETH address, get a risk rating of its **public-key exposure surface** plus reproducible evidence.
+> **Scope:** research & evaluation tool only — not an attack tool, not a security audit, and it makes no prediction about when quantum attacks will arrive.
+
+[中文文档](README.md) · [Sample report](examples/genesis_report.md) · [BTC exposure survey](REPORT_EN.md) · [Grant prep](grant/PREP_PACKET.md)
+
+## The problem it answers
+
+Once a sufficiently large, fault-tolerant quantum computer exists, Shor's algorithm can derive an ECDSA private key from a **public secp256k1 public key**. The precondition is that **the public key is already exposed**.
+
+- **BTC**
+  - P2PK: the public key is written directly into the output script.
+  - P2PKH / P2WPKH: the public key is revealed in `scriptSig` / `witness` when a UTXO is spent.
+  - P2TR: the output holds a **tweaked x-only key**, a different model from a raw public key — not directly equivalent to a key Shor can attack as-is.
+- **ETH (EOA)**
+  - The address is `keccak256(pubkey)[12:]` (Ethereum uses Keccak, not standard SHA-3); the hash alone does not leak the key.
+  - On-chain transaction signatures and off-chain message signatures can both recover the full public key via `ecrecover`.
+
+qrisk answers: does this address still hold funds? Is the public key already on-chain? In which transaction was it exposed?
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+
+# chain type is auto-detected
+python3 -m qrisk 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
+python3 -m qrisk 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
+
+# export a Markdown report
+python3 -m qrisk bc1pge0tgdp5c... --md report.md
+
+# JSON output for batch scripts
+python3 -m qrisk <address> --json
+
+# ETH: known off-chain message signature (EIP-191/712) → medium-risk hint
+python3 -m qrisk <eth-address> --offchain-sig-hint
+```
+
+Options: `--chain btc|eth`, `--rpc URL`, `--esplora URL`, `--timeout seconds`, `--max-tx N`, `--offchain-sig-hint`.
+
+## Risk levels
+
+| Level | Rule |
+| --- | --- |
+| 🔴 High | Public key exposed **and** the address currently holds funds. Under a future Q-Day, this address is a Shor candidate. |
+| 🟡 Medium | Indirect exposure path (historically exposed but zero balance, P2SH nesting, off-chain message signatures, etc.); higher uncertainty. |
+| 🟢 Low | Only a hash commitment is on-chain, no evidence of public-key exposure (e.g. never-spent P2PKH/P2WPKH); not in Shor's direct attack surface. Hashing is affected by Grover's speedup but remains infeasible today. |
+| ⚪ Unknown | Data source truncated, transaction list incomplete, or insufficient evidence for a reliable judgment. |
+
+**Important:** the rating describes the **exposure surface**, not the probability of attack. A historically exposed address with zero balance is not marked high-risk. **Public-key exposure ≠ private-key theft** — it only places the address in the candidate pool for future quantum attacks.
+
+## Risk model & how it works
+
+### BTC path
+
+1. Fetch balance, UTXOs and full address stats (`spent_txo_count`, etc.) via the Esplora API.
+2. Walk recent transactions:
+   - **Input**: when spending this address's UTXO, extract the public key from witness / scriptSig and verify `hash160`.
+   - **Output**: detect P2PK / P2TR public-key-bearing outputs.
+3. Classify using both **exposure evidence** and **current balance**, to avoid flagging empty addresses.
+4. **P2TR rigor**: the output encodes a tweaked x-only key `Q = P + H(P||m)G`, which is ≠ the original master public key and is not a "raw key" directly fed to Shor; but under key-path spending, solving Q's discrete log yields the spending key, so it is still counted as high-risk, with the distinction documented.
+5. **Evidence completeness**: when the data source truncates the transaction list (`evidence_incomplete=true`), low/medium ratings derived from "no evidence found" are **downgraded to Unknown**; high ratings based on full stats or verified keys are unaffected.
+
+### ETH path
+
+1. Fetch on-chain transactions sent by the EOA (Blockchair).
+2. Via RPC, read signature `v/r/s`, rebuild the signing payload, recover and verify the public key.
+3. Off-chain message signatures (`ecrecover`, EIP-191/712) also leak the public key — flagged as a medium-risk hint via `--offchain-sig-hint`.
+4. Contract accounts (CA) don't use ECDSA signing and are not applicable to this model; EIP-7702 delegated accounts are still EOAs and are evaluated as such.
+
+### Why an unspent P2PKH is low-risk
+
+The address stores a hash of the public key. Grover's algorithm gives a square-root speedup, but cracking cost remains extremely high; without a public key, Shor's precondition is not met.
+
+## Data sources & limitations
+
+| Chain | Source | Limitation |
+| --- | --- | --- |
+| BTC | Blockstream Esplora public API | Free tier caps returned transactions; batch scans may truncate evidence |
+| ETH | Blockchair + public RPC | Rate limits; cached nodes may return stale data |
+
+All sources are public and read-only. The tool never stores private keys, constructs transactions, or broadcasts them. Results should be confirmed against a self-hosted full-node index.
+
+## Disclaimer (red lines)
+
+1. Academic & security research only; does not predict quantum timelines or imply imminent attacks.
+2. No private-key custody, no automatic asset transfer.
+3. Output is not a formal security audit and must not be the sole basis for asset decisions.
+4. Post-quantum cryptography (PQC) also carries assumption risks — there is no absolute "quantum safety".
+5. No use for attacks, theft, or asset hijacking.
+
+## Open-data survey
+
+A reproducible BTC exposure survey is included:
+
+```bash
+python3 scripts/survey_btc.py --blocks 15 --sample-size 150 --seed 42
+python3 scripts/aggregate.py
+```
+
+Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPORT.md` / `REPORT_EN.md`. See [RESEARCH_PLAN.md](RESEARCH_PLAN.md) for methodology.
+
+## Support
+
+qrisk is free, MIT-licensed public-goods software. If it's useful to you:
+
+- ⭐ Star the repo and share the [bilingual announcement](ANNOUNCEMENT.md).
+- 🔀 Contribute: issues and PRs are welcome, especially for data-source coverage and false-positive cases.
+- 💚 **Sponsor**: if you want to support ongoing development, use GitHub's **Sponsor** button on the repo page (if enabled) or contact the maintainer via GitHub. Note: the author is finishing secondary school and is not yet legally able to receive funds — sponsorship and grant applications will open once of age. No wallet address is published here to avoid scams.
+
+## Roadmap (v0.2)
+
+- CSV batch address scanning
+- SQLite / DuckDB caching to reduce repeated RPC calls
+- Risk quantification notes (citing public quantum-timeline surveys, informational only)
+- One-click web scanner demo
+- Migration guidance module: security strategy + post-quantum identity binding demo
+
+## License
+
+MIT

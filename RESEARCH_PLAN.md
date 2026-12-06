@@ -201,15 +201,18 @@ has_balance = funded_txo_sum - spent_txo_sum > 0
 
 ---
 
-## 9. 时间表总览
+## 9. 时间表总览（已按 2026-12 现状修订）
+
+> 修订说明：Grants Stack 已于 2025-05 关停，原文"建 Gitcoin Builder 档案、攒 Passport"路径不再适用。
+> 当前申请入口以各生态官网为准（EF ESP / Brink / Giveth / Octant / RetroPGF），详见 `grant/PREP_PACKET.md`。
 
 | 时间点 | 里程碑 |
 | --- | --- |
-| 现在（未成年） | 发公告文章、建 Gitcoin Builder 档案、攒 Passport |
-| 成年当日 | 确认 Builder 档案可提交 |
-| 成年后第 1-2 周 | 执行 Phase 0-3，出数据 |
-| 成年后第 3-4 周 | 出报告 + 可视化，发布 |
-| 下一轮 QF 开放 | 用报告作为附件申请 |
+| 现在（未成年） | 发公告文章、跑开放数据抽样（Phase 0-3 已可提前完成）、准备 ESP 提案材料 |
+| 成年当日 | 准备邮箱 / 钱包 / 收款账户 / 身份信息 |
+| 成年后第 1-2 周 | 补齐 ETH 抽样，出完整数据集 |
+| 成年后第 3-4 周 | 报告 + 可视化定稿，社区发布 |
+| 各生态轮次开放 | 用报告作为附件，向 EF ESP / Brink 等提交 |
 
 ---
 

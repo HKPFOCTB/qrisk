@@ -1,0 +1,72 @@
+{
+  "meta": {
+    "tool": "qrisk",
+    "version": "0.1.0",
+    "chain": "BTC",
+    "generated_at": "2026-12-06T01:03:09+00:00",
+    "esplora": "https://blockstream.info/api",
+    "tip_height": 978951,
+    "blocks_scanned": 15,
+    "block_range": [
+      978946,
+      978951
+    ],
+    "tx_in_blocks": 375,
+    "address_pool": 474,
+    "sample_size": 150,
+    "failed_requests": 0,
+    "seed": 42,
+    "sampling": "按脚本类型分层 + 层内 60% 价值加权 / 40% 随机"
+  },
+  "block_script_distribution": {
+    "counts": {
+      "p2pkh": 75,
+      "op_return": 67,
+      "p2wpkh": 951,
+      "p2wsh": 103,
+      "p2sh": 91,
+      "p2tr": 24
+    },
+    "value_sat": {
+      "p2pkh": 6190266131,
+      "op_return": 0,
+      "p2wpkh": 1324456682406,
+      "p2wsh": 284021648714,
+      "p2sh": 152883655969,
+      "p2tr": 39483042
+    }
+  },
+  "sample_type_distribution": {
+    "p2pkh": 17,
+    "p2sh": 16,
+    "p2tr": 6,
+    "p2wpkh": 95,
+    "p2wsh": 16
+  },
+  "risk_distribution": {
+    "HIGH": 43,
+    "MEDIUM": 63,
+    "LOW": 44
+  },
+  "category_distribution": {
+    "A": 54,
+    "B": 37,
+    "C": 59
+  },
+  "exposure_metrics": {
+    "sample_address_exposure_rate": 0.6067,
+    "value_weighted_exposure_rate": 0.2836,
+    "reuse_amplification_count": 54,
+    "reuse_amplification_rate": 0.36,
+    "median_balance_btc": 1.24004742,
+    "total_sample_balance_btc": 12084.0486
+  },
+  "limitations": [
+    "抽样框仅覆盖近期区块的收款地址，不代表全 UTXO 集",
+    "P2PK 输出无标准地址，Esplora 区块统计计入类型分布但不进入地址抽样",
+    "公钥暴露判定来自协议层全量统计（spent_txo_count / 脚本类型），非逐笔交易抽样",
+    "未做 hash160 逐笔校验；如需证据级复核请对单地址运行 qrisk 扫描",
+    "公共 API 可能返回滞后数据，结果以全节点索引为准",
+    "公钥暴露 ≠ 私钥被盗，不预测量子攻击时间"
+  ]
+}

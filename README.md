@@ -100,6 +100,27 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 - 网页版一键扫描演示
 - 迁移建议模块：安全策略 + 后量子身份绑定演示思路
 
+## 开放数据报告
+
+本项目附一份可复现的 BTC 量子暴露面抽样统计（对齐 `RESEARCH_PLAN.md`）：
+
+```bash
+python3 scripts/survey_btc.py --blocks 15 --sample-size 150 --seed 42
+python3 scripts/aggregate.py
+```
+
+产出：`data/btc_sample.csv`、`data/btc_summary.json`、`figures/*.png`、`REPORT.md` / `REPORT_EN.md`。
+
+本次实测（区块 978946–978951，150 地址样本）：**地址暴露率 60.7%**，价值加权暴露率 28.4%，复用放大 54 个地址（36.0%）。
+
+## 支持本项目
+
+qrisk 是免费、MIT 许可的公共品。如果对你有用：
+
+- ⭐ Star 仓库，分享[中英双语公告](ANNOUNCEMENT.md)；
+- 🔀 欢迎提 issue / PR，尤其是数据源覆盖与误判案例；
+- 💚 **赞助**：如仓库已开启 GitHub **Sponsor** 按钮，可通过它支持；或通过 GitHub 联系维护者。作者目前为高中生、尚未成年，暂不能合法收款——赞助与 grant 申请将在成年后开放。此处不公布任何钱包地址，以防诈骗。
+
 ## License
 
 MIT
