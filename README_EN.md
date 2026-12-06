@@ -1,4 +1,4 @@
-# qrisk — On-Chain Quantum Risk Scanner (v0.1 MVP)
+# qrisk — On-Chain Quantum Risk Scanner (v0.2.0)
 
 > **What it does:** feed in a BTC / ETH address, get a risk rating of its **public-key exposure surface** plus reproducible evidence.
 > **Scope:** research & evaluation tool only — not an attack tool, not a security audit, and it makes no prediction about when quantum attacks will arrive.
@@ -238,14 +238,18 @@ Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPOR
 
 ## Roadmap
 
-v0.2 is fully shipped: CSV batch scanning, SQLite / DuckDB persistent cache, post-quantum
-migration guidance, confidence & evidence weighting, and the local web demo.
+**v0.2.0 is released** — full changes in [CHANGELOG.md](CHANGELOG.md): CSV batch scanning,
+SQLite / DuckDB persistent cache, post-quantum migration guidance, confidence & evidence
+weighting, and the local web demo.
 
-Next candidates (not started):
+**v0.3 is planning only (no implementation yet)** — see [ROADMAP.md](ROADMAP.md):
 
-- Exposure models for more chains (Solana / Cosmos account semantics differ and need separate modelling)
-- Exposure-path timeline visualisation
-- Self-hosted indexer support to reduce reliance on public APIs and rate limits
+- Multi-source & fallback strategy (round-robin / automatic failover across Esplora mirrors, Blockchair degradation)
+- Aggregate risk statistics report export
+- More chains / script types (requires separate modelling first; high risk of misstating the model)
+- Finer rate control and batch-scan concurrency scheduling
+
+Longer-term, outside v0.3: exposure-path timeline visualisation.
 
 ## License
 

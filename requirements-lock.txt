@@ -1,4 +1,8 @@
-# qrisk v0.1.x — 锁定依赖版本（可复现环境）
+# qrisk v0.2.0 — 锁定依赖版本（可复现环境；核心 CLI 依赖自 v0.1.0 起未变）
+#
+# 说明：本文件锁定核心 CLI 与批量脚本的依赖闭包，不包含可选的 Web Demo 依赖
+#       （fastapi / uvicorn / httpx，见 requirements-web.txt）与可选 DuckDB。
+#       上述可选依赖需单独安装，未纳入本锁定文件。
 #
 # 用途：需要与环境无关的精确复现时，用本文件替代 requirements.txt：
 #     pip install -r requirements-lock.txt
@@ -6,6 +10,7 @@
 # 来源：在 v0.1.0 验证环境（Python 3.11）上递归解析依赖闭包生成，
 #       包含 requirements.txt 中 5 个直接依赖及其全部传递依赖。
 # 适用范围：Python 3.10+ / 3.11；其他版本请以实际解析结果为准。
+# v0.2.0 复核：核心依赖未变，本锁定文件继续适用（新增能力均为可选依赖或纯标准库）。
 #
 # 重新生成（在已验证的环境里执行）：
 #     python3 -c "import importlib.metadata as m; ..."  # 见 TESTS.md
