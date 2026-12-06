@@ -83,6 +83,14 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 
 **重要**：评级描述的是**暴露面**，不是被攻击概率。历史暴露过公钥但当前无资产，不标记为高风险。公钥暴露 ≠ 私钥被盗，只是把地址列入未来量子攻击的候选池。
 
+## 后量子迁移建议（v0.2）
+
+每份扫描结果都会附带一条或多条**迁移建议**（`qrisk/migration.py`），按「风险等级 × 链 × 地址类型」绑定，并出现在文本报告、`--json` 的 `migration_tips` 字段、Markdown 报告，以及批量 CSV 的 `migration_tips` 列中。
+
+建议分四级优先级：`now`（优先关注）、`plan`（纳入规划）、`watch`（持续观察）、`info`（背景说明）。内容涵盖：密码学敏捷性、BTC 共识层抗量子地址方案与地址复用、P2TR tweaked 公钥的特殊性、ETH 账户抽象与可升级验证器、链下签名暴露面等。
+
+> **红线**：建议只是**研究方向与讨论清单**——不预测 Q-Day、不承诺绝对量子安全、不给出转账或资产处置步骤。PQC 算法本身也有密码假设风险。具体决策须自行研究并承担风险。该模块不改动任何风险判定逻辑。
+
 ## 风险模型与工作原理
 
 ### BTC 路径
@@ -145,7 +153,7 @@ python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
 python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
-输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
+输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, migration_tips, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
 
 ## 测试
 
@@ -187,7 +195,6 @@ PY
 
 - 风险量化备注（引用公开量子时间线调研，仅作参考）
 - 网页版一键扫描演示
-- 迁移建议模块：安全策略 + 后量子身份绑定演示思路
 
 ## 开放数据报告
 

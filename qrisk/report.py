@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from .migration import MigrationTip, recommendations
 from .models import ScanResult
 
 DISCLAIMER = """## 免责声明（红线）
@@ -13,6 +14,11 @@ DISCLAIMER = """## 免责声明（红线）
 3. 输出结果**不是正式安全审计报告**，不可单独作为资产处置决策依据；
 4. 后量子密码（PQC）本身也存在密码假设风险，不存在绝对"量子安全"；
 5. 禁止用于攻击、盗窃、资产劫持等非法用途。"""
+
+
+def _tips_for(result: ScanResult) -> list[MigrationTip]:
+    """迁移建议只计算一次，各渲染函数复用。"""
+    return recommendations(result)
 
 
 def render_terminal(result: ScanResult) -> str:
@@ -38,6 +44,14 @@ def render_terminal(result: ScanResult) -> str:
     for note in result.notes:
         lines.append(f"    - {note}")
     lines.append("")
+    tips = _tips_for(result)
+    if tips:
+        lines.append("  后量子迁移建议（规划方向，非操作指令）：")
+        for tip in tips:
+            label = MigrationTip.PRIORITY_LABEL.get(tip.priority, tip.priority)
+            lines.append(f"    [{label}] {tip.title}")
+            lines.append(f"        {tip.detail}")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -109,6 +123,19 @@ def render_markdown(result: ScanResult) -> str:
         "最终结果应以自建全节点索引为准，「未发现暴露」不等于「绝对安全」。"
     )
     lines.append("")
+    lines.append("## 后量子迁移建议（规划方向，非操作指令）")
+    lines.append("")
+    lines.append(
+        "> 以下建议仅列出研究方向与讨论清单，不安全承诺、不预测 Q-Day、不提供转账步骤；"
+        "具体资产处置须自行研究并承担风险。"
+    )
+    lines.append("")
+    for tip in _tips_for(result):
+        label = MigrationTip.PRIORITY_LABEL.get(tip.priority, tip.priority)
+        lines.append(f"### [{label}] {tip.title}")
+        lines.append("")
+        lines.append(tip.detail)
+        lines.append("")
     lines.append(DISCLAIMER)
     lines.append("")
     return "\n".join(lines)

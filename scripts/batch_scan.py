@@ -4,7 +4,7 @@
 输入：CSV 文件，含一列地址（自动识别列名 address / addr / 地址 / 第一列）。
 输出：CSV 结果表：address, chain, address_type, risk, risk_label, has_balance,
        balance_desc, tx_scanned, evidence_incomplete, exposure_count,
-       exposure_txids, notes, error
+       exposure_txids, notes, migration_tips, error
 
 设计要点：
 - 完全复用 scan_btc / scan_eth 的判定逻辑，不重复实现任何风险规则；
@@ -34,12 +34,13 @@ from qrisk.cache import MemoryCache
 from qrisk.cli import detect_chain
 from qrisk.eth import scan_eth
 from qrisk.log import warn
+from qrisk.migration import recommendations
 from qrisk.pcache import PersistentCache, default_db_path
 
 FIELDS = [
     "address", "chain", "address_type", "risk", "risk_label", "has_balance",
     "balance_desc", "tx_scanned", "evidence_incomplete", "exposure_count",
-    "exposure_txids", "notes", "error",
+    "exposure_txids", "notes", "migration_tips", "error",
 ]
 
 
@@ -81,7 +82,7 @@ def scan_one(
         "address": address, "chain": "", "address_type": "", "risk": "",
         "risk_label": "", "has_balance": "", "balance_desc": "", "tx_scanned": "",
         "evidence_incomplete": "", "exposure_count": "", "exposure_txids": "",
-        "notes": "", "error": "",
+        "notes": "", "migration_tips": "", "error": "",
     }
     try:
         chain = detect_chain(address)
@@ -107,6 +108,9 @@ def scan_one(
             "exposure_count": len(result.exposures),
             "exposure_txids": "|".join(e.txid for e in result.exposures[:5]),
             "notes": " || ".join(result.notes),
+            "migration_tips": " || ".join(
+                f"[{t.priority}] {t.title}" for t in recommendations(result)
+            ),
         })
     except Exception as exc:
         base["error"] = f"{type(exc).__name__}: {exc}"

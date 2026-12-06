@@ -85,6 +85,14 @@ Options:
 
 **Important:** the rating describes the **exposure surface**, not the probability of attack. A historically exposed address with zero balance is not marked high-risk. **Public-key exposure ≠ private-key theft** — it only places the address in the candidate pool for future quantum attacks.
 
+## Post-quantum migration guidance (v0.2)
+
+Every scan result carries one or more **migration tips** (`qrisk/migration.py`), bound by "risk level × chain × address type". They appear in the terminal report, the `migration_tips` field of `--json`, the Markdown report, and the `migration_tips` column of batch CSV.
+
+Tips have four priority levels: `now`, `plan`, `watch`, `info`. Topics include crypto agility, BTC consensus-layer quantum-resistant address schemes and address reuse, the specifics of P2TR tweaked public keys, ETH account abstraction and upgradeable validators, and off-chain signature exposure.
+
+> **Red line**: tips are **research directions and a discussion checklist only** — no Q-Day prediction, no absolute-safety claim, no transfer or asset-disposal steps. PQC algorithms carry their own cryptographic-assumption risk. Any decision is the user's own responsibility. This module does not change any risk-judgment logic.
+
 ## Risk model & how it works
 
 ### BTC path
@@ -144,7 +152,7 @@ python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
 python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
-Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
+Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, migration_tips, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
 
 ## Tests
 
@@ -178,7 +186,6 @@ Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPOR
 
 - Risk quantification notes (citing public quantum-timeline surveys, informational only)
 - One-click web scanner demo
-- Migration guidance module: security strategy + post-quantum identity binding demo
 
 ## License
 

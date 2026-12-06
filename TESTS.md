@@ -124,7 +124,7 @@ PY
 ### 4.1 持久缓存测试（v0.2，SQLite 默认）
 
 ```bash
-# 单元测试（11 项：往返序列化 / TTL / LRU / clear / 跨实例 / 统计 / 禁用 / 后端降级等）
+# 单元测试（20 项：缓存 11 + 迁移建议 9）
 python3 -m unittest discover -s tests -v
 
 # 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
@@ -139,7 +139,7 @@ diff <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-1.json'))['ri
      <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-2.json'))['risk'])")
 ```
 
-**预期**：11 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+**预期**：20 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
 
 ### 4.2 增强统计与降级 / 清理子命令（v0.2）
 
@@ -196,6 +196,25 @@ python3 scripts/batch_scan.py /tmp/batch.csv -o /tmp/batch_out.csv \
 
 ---
 
+## 6.1 后量子迁移建议测试（v0.2）
+
+```bash
+# 9 项单测：分级绑定 / 链绑定 / P2TR / 合约 / 链下签名 / 去重 / 红线 / 三输出
+python3 -m unittest discover -s tests -v
+
+# 三种输出都带迁移建议
+ADDR=1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo
+python3 -m qrisk "$ADDR" --quiet --json 2>/dev/null \
+  | python3 -c "import json,sys;d=json.load(sys.stdin);assert d['migration_tips'];print(d['risk'],len(d['migration_tips']))"
+python3 -m qrisk "$ADDR" --quiet --md /tmp/mig.md >/dev/null 2>&1
+grep -q "后量子迁移建议" /tmp/mig.md && echo "MD 段落 OK"
+python3 -m qrisk "$ADDR" --quiet 2>/dev/null | grep -q "迁移建议" && echo "终端段落 OK"
+```
+
+**预期**：4 个风险等级均有建议且去重；高风险首条为「优先评估暴露面」、未知风险首条为「补全证据」；BTC 出共识层建议、ETH 出账户抽象建议；结尾始终为「本报告不是迁移或交易指令」，无「绝对安全/保证安全/立即转账」措辞。单地址 JSON / Markdown / 终端与批量 CSV 均带 `migration_tips`。
+
+---
+
 ## 7. 边界 case（建议后续提为 GitHub issue）
 
 > 以下为本基线已知但未覆盖的边界，按项目规范应逐条建 issue 跟踪。
@@ -221,5 +240,6 @@ python3 scripts/batch_scan.py /tmp/batch.csv -o /tmp/batch_out.csv \
 | 端到端地址 | BTC 3 类 + ETH 2 类 |
 | 缓存 / 容错 | 内存缓存已覆盖 |
 | 持久缓存 | 11 项单测 + 跨进程命中烟测 + DuckDB 降级 + cache clear |
+| 迁移建议 | 9 项单测（分级/链/去重/红线）+ 三输出 smoke |
 | 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
-| 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用 |
+| 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用（均含迁移建议） |

@@ -10,8 +10,9 @@ from .btc import DEFAULT_ESPLORA, scan_btc
 from .cache import CACHE, MemoryCache
 from .eth import DEFAULT_RPC, scan_eth
 from .log import set_level
-from .pcache import PersistentCache, default_db_path
+from .migration import recommendations
 from .models import ScanResult
+from .pcache import PersistentCache, default_db_path
 from .report import DISCLAIMER, render_markdown, render_terminal
 from .utils import validate_eth_address
 
@@ -224,6 +225,7 @@ def main() -> int:
                     "scanned_at": result.scanned_at,
                     "exposures": [e.as_dict() for e in result.exposures],
                     "notes": result.notes,
+                    "migration_tips": [t.as_dict() for t in recommendations(result)],
                     "disclaimer": DISCLAIMER,
                 },
                 ensure_ascii=False,
