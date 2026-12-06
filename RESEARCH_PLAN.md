@@ -204,7 +204,7 @@ has_balance = funded_txo_sum - spent_txo_sum > 0
 ## 9. 时间表总览（已按 2026-12 现状修订）
 
 > 修订说明：Grants Stack 已于 2025-05 关停，原文"建 Gitcoin Builder 档案、攒 Passport"路径不再适用。
-> 当前申请入口以各生态官网为准（EF ESP / Brink / Giveth / Octant / RetroPGF），详见 `grant/PREP_PACKET.md`。
+> 当前申请入口以各生态官网为准（EF ESP / Brink / Giveth / Octant / RetroPGF）。
 
 | 时间点 | 里程碑 |
 | --- | --- |

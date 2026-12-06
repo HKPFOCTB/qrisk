@@ -3,7 +3,7 @@
 > **What it does:** feed in a BTC / ETH address, get a risk rating of its **public-key exposure surface** plus reproducible evidence.
 > **Scope:** research & evaluation tool only — not an attack tool, not a security audit, and it makes no prediction about when quantum attacks will arrive.
 
-[中文文档](README.md) · [Sample report](examples/genesis_report.md) · [BTC exposure survey](REPORT_EN.md) · [Grant prep](grant/PREP_PACKET.md)
+[中文文档](README.md) · [Sample report](examples/genesis_report.md) · [BTC exposure survey](REPORT_EN.md)
 
 ## The problem it answers
 
