@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from .confidence import ConfidenceAssessment, assess as assess_confidence
 from .migration import MigrationTip, recommendations
 from .models import ScanResult
 
@@ -19,6 +20,11 @@ DISCLAIMER = """## 免责声明（红线）
 def _tips_for(result: ScanResult) -> list[MigrationTip]:
     """迁移建议只计算一次，各渲染函数复用。"""
     return recommendations(result)
+
+
+def _confidence_for(result: ScanResult) -> ConfidenceAssessment:
+    """置信度评估只计算一次，各渲染函数复用。"""
+    return assess_confidence(result)
 
 
 def render_terminal(result: ScanResult) -> str:
@@ -44,6 +50,20 @@ def render_terminal(result: ScanResult) -> str:
     for note in result.notes:
         lines.append(f"    - {note}")
     lines.append("")
+
+    conf = _confidence_for(result)
+    lines.append(f"  置信度：{conf.label}（{conf.level}）")
+    lines.append(f"    {conf.summary}")
+    if conf.factors:
+        lines.append("  证据权重：")
+        for f in conf.factors:
+            lines.append(f"    [{f.weight}] {f.source} ×{f.count}：{f.detail}")
+    if conf.uncertainty_sources:
+        lines.append("  不确定性来源：")
+        for u in conf.uncertainty_sources:
+            lines.append(f"    - {u}")
+    lines.append("")
+
     tips = _tips_for(result)
     if tips:
         lines.append("  后量子迁移建议（规划方向，非操作指令）：")
@@ -123,6 +143,28 @@ def render_markdown(result: ScanResult) -> str:
         "最终结果应以自建全节点索引为准，「未发现暴露」不等于「绝对安全」。"
     )
     lines.append("")
+    conf = _confidence_for(result)
+    lines.append("## 置信度与证据权重")
+    lines.append("")
+    lines.append(
+        "> 置信度描述的是**这条判定有多可信**，不是资产安全程度，也不改变风险等级。"
+    )
+    lines.append("")
+    lines.append(f"- **置信等级**：{conf.label}（`{conf.level}`）")
+    lines.append(f"- **说明**：{conf.summary}")
+    lines.append("")
+    if conf.factors:
+        lines.append("| 证据来源 | 权重 | 条数 | 说明 |")
+        lines.append("| --- | --- | --- | --- |")
+        for f in conf.factors:
+            lines.append(f"| `{f.source}` | {f.weight} | {f.count} | {f.detail} |")
+        lines.append("")
+    if conf.uncertainty_sources:
+        lines.append("**不确定性来源**：")
+        lines.append("")
+        for u in conf.uncertainty_sources:
+            lines.append(f"- {u}")
+        lines.append("")
     lines.append("## 后量子迁移建议（规划方向，非操作指令）")
     lines.append("")
     lines.append(

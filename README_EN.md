@@ -85,6 +85,16 @@ Options:
 
 **Important:** the rating describes the **exposure surface**, not the probability of attack. A historically exposed address with zero balance is not marked high-risk. **Public-key exposure ≠ private-key theft** — it only places the address in the candidate pool for future quantum attacks.
 
+## Confidence & evidence weight (v0.2)
+
+The risk level answers "what is it"; **confidence** answers "how reliable is this judgment". Each result also carries an assessment from `qrisk/confidence.py`, shown in the terminal report, the `confidence` field of `--json`, the Markdown report, and the `confidence` / `confidence_note` columns of batch CSV.
+
+- **Confidence levels**: `high` / `medium` / `low` / `unknown`.
+- **Evidence weight by source**: `onchain_verified` (direct on-chain evidence, hash160/keccak-checked, high), `onchain_unverified` (failed check, low), `statistical` (protocol-level full-stat inference such as spent_txo_count, medium), `indirect` (P2SH / contract / off-chain signature, medium).
+- **Uncertainty sources** are listed separately: transaction truncation, third-party index (Blockchair), stale public RPC, off-chain signature blind spots.
+
+> **Red line**: confidence **does not change the risk level** and does not mean the asset is "safe" — `high` only means the evidence is strong, not that it won't be attacked; `unknown` means neither safe nor exposed. This module is explanatory only and does not touch `risk.py`.
+
 ## Post-quantum migration guidance (v0.2)
 
 Every scan result carries one or more **migration tips** (`qrisk/migration.py`), bound by "risk level × chain × address type". They appear in the terminal report, the `migration_tips` field of `--json`, the Markdown report, and the `migration_tips` column of batch CSV.
@@ -152,14 +162,14 @@ python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
 python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
-Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, migration_tips, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
+Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
 
 ## Tests
 
 Full cases, expected risk results and edge cases are in [TESTS.md](TESTS.md):
 
 ```bash
-# Cache unit tests (11: serialization / TTL / LRU / cross-process / stats / backend fallback)
+# Unit tests (33: cache 11 + migration 9 + confidence 13)
 python3 -m unittest discover -s tests -v
 ```
 

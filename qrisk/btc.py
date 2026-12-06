@@ -189,4 +189,5 @@ def scan_btc(
         notes=notes,
         tx_scanned=len(selected),
         evidence_incomplete=evidence_incomplete,
+        spent_count=spent_count,
     )

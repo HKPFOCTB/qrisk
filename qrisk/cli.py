@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .btc import DEFAULT_ESPLORA, scan_btc
 from .cache import CACHE, MemoryCache
+from .confidence import assess as assess_confidence
 from .eth import DEFAULT_RPC, scan_eth
 from .log import set_level
 from .migration import recommendations
@@ -225,6 +226,7 @@ def main() -> int:
                     "scanned_at": result.scanned_at,
                     "exposures": [e.as_dict() for e in result.exposures],
                     "notes": result.notes,
+                    "confidence": assess_confidence(result).as_dict(),
                     "migration_tips": [t.as_dict() for t in recommendations(result)],
                     "disclaimer": DISCLAIMER,
                 },

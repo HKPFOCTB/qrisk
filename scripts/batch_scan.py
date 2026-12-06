@@ -4,7 +4,7 @@
 输入：CSV 文件，含一列地址（自动识别列名 address / addr / 地址 / 第一列）。
 输出：CSV 结果表：address, chain, address_type, risk, risk_label, has_balance,
        balance_desc, tx_scanned, evidence_incomplete, exposure_count,
-       exposure_txids, notes, migration_tips, error
+       exposure_txids, notes, confidence, confidence_note, migration_tips, error
 
 设计要点：
 - 完全复用 scan_btc / scan_eth 的判定逻辑，不重复实现任何风险规则；
@@ -32,6 +32,7 @@ from qrisk import __version__ as QRISK_VERSION
 from qrisk.btc import scan_btc
 from qrisk.cache import MemoryCache
 from qrisk.cli import detect_chain
+from qrisk.confidence import assess as assess_confidence
 from qrisk.eth import scan_eth
 from qrisk.log import warn
 from qrisk.migration import recommendations
@@ -40,7 +41,8 @@ from qrisk.pcache import PersistentCache, default_db_path
 FIELDS = [
     "address", "chain", "address_type", "risk", "risk_label", "has_balance",
     "balance_desc", "tx_scanned", "evidence_incomplete", "exposure_count",
-    "exposure_txids", "notes", "migration_tips", "error",
+    "exposure_txids", "notes", "confidence", "confidence_note",
+    "migration_tips", "error",
 ]
 
 
@@ -82,7 +84,8 @@ def scan_one(
         "address": address, "chain": "", "address_type": "", "risk": "",
         "risk_label": "", "has_balance": "", "balance_desc": "", "tx_scanned": "",
         "evidence_incomplete": "", "exposure_count": "", "exposure_txids": "",
-        "notes": "", "migration_tips": "", "error": "",
+        "notes": "", "confidence": "", "confidence_note": "",
+        "migration_tips": "", "error": "",
     }
     try:
         chain = detect_chain(address)
@@ -96,6 +99,7 @@ def scan_one(
                 address, rpc=args.rpc, timeout=args.timeout,
                 max_tx=min(args.max_tx, 100), cache=cache,
             )
+        conf = assess_confidence(result)
         base.update({
             "chain": result.chain,
             "address_type": result.address_type,
@@ -108,6 +112,8 @@ def scan_one(
             "exposure_count": len(result.exposures),
             "exposure_txids": "|".join(e.txid for e in result.exposures[:5]),
             "notes": " || ".join(result.notes),
+            "confidence": conf.level,
+            "confidence_note": conf.summary,
             "migration_tips": " || ".join(
                 f"[{t.priority}] {t.title}" for t in recommendations(result)
             ),

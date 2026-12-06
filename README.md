@@ -83,6 +83,16 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 
 **重要**：评级描述的是**暴露面**，不是被攻击概率。历史暴露过公钥但当前无资产，不标记为高风险。公钥暴露 ≠ 私钥被盗，只是把地址列入未来量子攻击的候选池。
 
+## 置信度与证据权重（v0.2）
+
+风险等级回答「是什么」，**置信度**回答「这条判定有多可信」。每份结果还附带 `qrisk/confidence.py` 生成的评估，出现在终端、`--json` 的 `confidence` 字段、Markdown 报告，以及批量 CSV 的 `confidence` / `confidence_note` 列。
+
+- **置信等级**：`high`（高置信）/ `medium`（中置信）/ `low`（低置信）/ `unknown`（无法判定）。
+- **证据权重**按来源标注：`onchain_verified`（链上直接证据，经 hash160/keccak 校验，high）、`onchain_unverified`（未通过校验，low）、`statistical`（协议层全量统计推断，如 spent_txo_count，medium）、`indirect`（P2SH / 合约 / 链下签名，medium）。
+- **不确定性来源**单独列出：交易截断、第三方索引（Blockchair）、公共 RPC 滞后、链下签名盲区等。
+
+> **红线**：置信度**不改变风险等级**，也不代表「资产安全」——`high` 只说明判定证据强，不说明不会被攻击；`unknown` 既不代表安全也不代表已暴露。该模块只做解释性标注，不触碰 `risk.py`。
+
 ## 后量子迁移建议（v0.2）
 
 每份扫描结果都会附带一条或多条**迁移建议**（`qrisk/migration.py`），按「风险等级 × 链 × 地址类型」绑定，并出现在文本报告、`--json` 的 `migration_tips` 字段、Markdown 报告，以及批量 CSV 的 `migration_tips` 列中。
@@ -153,14 +163,14 @@ python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
 python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
-输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, migration_tips, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
+输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
 
 ## 测试
 
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
 
 ```bash
-# 缓存单元测试（11 项：序列化 / TTL / LRU / 跨进程 / 统计 / 后端降级）
+# 单元测试（33 项：缓存 11 + 迁移建议 9 + 置信度 13）
 python3 -m unittest discover -s tests -v
 
 # 13 条风险规则分支测试（纯逻辑，无需网络）

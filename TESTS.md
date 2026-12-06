@@ -124,7 +124,7 @@ PY
 ### 4.1 持久缓存测试（v0.2，SQLite 默认）
 
 ```bash
-# 单元测试（20 项：缓存 11 + 迁移建议 9）
+# 单元测试（33 项：缓存 11 + 迁移建议 9 + 置信度 13）
 python3 -m unittest discover -s tests -v
 
 # 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
@@ -139,7 +139,7 @@ diff <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-1.json'))['ri
      <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-2.json'))['risk'])")
 ```
 
-**预期**：20 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+**预期**：33 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
 
 ### 4.2 增强统计与降级 / 清理子命令（v0.2）
 
@@ -215,6 +215,29 @@ python3 -m qrisk "$ADDR" --quiet 2>/dev/null | grep -q "迁移建议" && echo "�
 
 ---
 
+## 6.2 置信度与证据权重测试（v0.2）
+
+```bash
+# 13 项单测：分级映射 / 因子生成 / 不确定性来源 / 不改等级 / 红线
+python3 -m unittest discover -s tests -v
+
+# 四份输出都带置信度，且风险等级不变
+ADDR=1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo
+python3 -m qrisk "$ADDR" --quiet --json 2>/dev/null | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+assert d['confidence']['level'] in ('high','medium','low','unknown')
+assert d['confidence']['factors'] or d['risk']=='UNKNOWN'
+print('risk=',d['risk'],'confidence=',d['confidence']['level'])
+"
+python3 -m qrisk "$ADDR" --quiet --md /tmp/conf.md >/dev/null 2>&1
+grep -q "## 置信度与证据权重" /tmp/conf.md && echo "MD 段落 OK"
+```
+
+**预期**：高风险 + 已校验证据 → `high`；高风险 + 仅统计推断 → `medium`；低风险 + 数据完整 → `high`；`UNKNOWN` → `unknown`。终端/MD/JSON/批量 CSV 均含置信度，且 `risk` 与开启该模块前一致（不改等级）。
+
+---
+
 ## 7. 边界 case（建议后续提为 GitHub issue）
 
 > 以下为本基线已知但未覆盖的边界，按项目规范应逐条建 issue 跟踪。
@@ -241,5 +264,6 @@ python3 -m qrisk "$ADDR" --quiet 2>/dev/null | grep -q "迁移建议" && echo "�
 | 缓存 / 容错 | 内存缓存已覆盖 |
 | 持久缓存 | 11 项单测 + 跨进程命中烟测 + DuckDB 降级 + cache clear |
 | 迁移建议 | 9 项单测（分级/链/去重/红线）+ 三输出 smoke |
+| 置信度 | 13 项单测（分级/因子/不确定性/不改等级）+ 四输出 smoke |
 | 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
 | 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用（均含迁移建议） |

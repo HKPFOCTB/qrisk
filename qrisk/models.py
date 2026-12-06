@@ -75,6 +75,7 @@ class ScanResult:
     tx_scanned: int = 0
     evidence_incomplete: bool = False  # 数据源截断，证据不完整
     offchain_sig_hint: bool = False    # ETH：链下消息签名线索
+    spent_count: int = 0               # BTC：全量统计中已花费的 UTXO 数（置信度推断用）
     scanned_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
