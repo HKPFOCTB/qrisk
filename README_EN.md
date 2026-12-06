@@ -53,15 +53,18 @@ Options:
 | `--timeout seconds` | Per-request timeout (default 25) |
 | `--max-tx N` | Max transactions to scan (default 300) |
 | `--offchain-sig-hint` | ETH: declare a known off-chain message signature → medium-risk hint |
-| `--no-cache` | Disable the in-memory cache |
+| `--no-cache` | Disable caching |
 | `--cache-ttl N` | Cache TTL in seconds (default 300) |
 | `--cache-size N` | Max cache entries (default 512) |
 | `--cache-stats` | Print cache hit stats to stderr |
+| `--persist-cache` | Enable an on-disk persistent cache (reused across processes) |
+| `--cache-db PATH` | Cache database path (default under `~/.cache/qrisk/`) |
+| `--cache-backend sqlite\|duckdb` | Persistent-cache backend (default `sqlite`) |
 | `--verbose` / `--quiet` | Debug logging / silent mode (mutually exclusive; logs go to stderr, never polluting the report) |
 
 **Address validation**: ETH addresses are checked as `0x` + 40 hex digits; BTC addresses pass Base58Check checksum / Bech32 checksum verification. Unrecognized types are rejected upfront (exit code 2).
 
-**In-memory cache**: a process-local LRU + TTL cache (300 s / 512 entries by default, tunable via `--cache-ttl` / `--cache-size`) avoids repeated on-chain requests during batch scans. Use `--no-cache` to disable and `--cache-stats` to see hit rates. v0.2 will replace this with a SQLite/DuckDB persistent cache.
+**Cache**: by default a process-local LRU + TTL cache (300 s / 512 entries, tunable via `--cache-ttl` / `--cache-size`) avoids repeated on-chain requests. `--persist-cache` switches to an on-disk cache with identical LRU + TTL semantics backed by SQLite, reused across processes and runs; batch jobs and single-address scans share the same database. Default path `~/.cache/qrisk/qrisk-cache.sqlite3`, override with `--cache-db`. The DuckDB backend is optional — install it first with `pip install duckdb`; if missing, qrisk reports a clear message instead of crashing. `--no-cache` disables all caching; `--cache-stats` prints hit stats (backend and DB path included). The cache stores only public on-chain responses (JSON) — never private keys or local state.
 
 **Reproducible deps**: `requirements.txt` uses version ranges (quick install); for an exact environment use `requirements-lock.txt` (27 pinned packages incl. transitive deps) — see the file header.
 
@@ -126,6 +129,14 @@ python3 scripts/batch_scan.py addresses.csv -o results.csv \
 | `--delay seconds` | Minimum request interval (default 0.5) to avoid 429s |
 | `--max-tx N` | Max transactions per address (default 100) |
 | `--cache-ttl` / `--cache-size` | Shared cache settings (reused across addresses) |
+| `--persist-cache` / `--cache-db` / `--cache-backend` | On-disk cache (reused across batches; same flags as single-address mode) |
+
+Persistent-cache example — two batches share one database, so repeated addresses make no new on-chain requests:
+
+```bash
+python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
+python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
+```
 
 Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
 
@@ -148,10 +159,8 @@ python3 scripts/aggregate.py
 
 Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPORT.md` / `REPORT_EN.md`. See [RESEARCH_PLAN.md](RESEARCH_PLAN.md) for methodology.
 
-## Roadmap (v0.2)
+## Roadmap (remaining v0.2 items)
 
-- CSV batch address scanning
-- SQLite / DuckDB caching to reduce repeated RPC calls
 - Risk quantification notes (citing public quantum-timeline surveys, informational only)
 - One-click web scanner demo
 - Migration guidance module: security strategy + post-quantum identity binding demo

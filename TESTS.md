@@ -121,6 +121,26 @@ PY
 
 **预期**：第二次扫描 hits 增加，风险结果一致。CLI 另可用 `--no-cache` 禁用、`--cache-stats` 查看统计。
 
+### 4.1 持久缓存测试（v0.2，SQLite 默认）
+
+```bash
+# 单元测试（10 项：往返序列化 / TTL / LRU / clear / 跨实例 / 禁用 / 后端降级等）
+python3 -m unittest discover -s tests -v
+
+# 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
+DB=$(mktemp -u /tmp/qrisk-pc-XXXX.sqlite3)
+A=1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo
+for i in 1 2; do
+  python3 -m qrisk "$A" --persist-cache --cache-db "$DB" --cache-stats --json \
+    >/tmp/qrisk-pc-$i.json 2>/tmp/qrisk-pc-$i.err
+  grep '缓存统计' /tmp/qrisk-pc-$i.err
+done
+diff <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-1.json'))['risk'])") \
+     <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-2.json'))['risk'])")
+```
+
+**预期**：10 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。DuckDB 后端未安装时应输出 `pip install duckdb` 提示且退出码 2，而非崩溃。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+
 ---
 
 ## 5. 容错测试
@@ -179,6 +199,7 @@ python3 scripts/batch_scan.py /tmp/batch.csv -o /tmp/batch_out.csv \
 | 风险规则分支 | 13/13 |
 | 地址校验 | 4 合法 + 4 非法 |
 | 端到端地址 | BTC 3 类 + ETH 2 类 |
-| 缓存 / 容错 | 已覆盖 |
+| 缓存 / 容错 | 内存缓存已覆盖 |
+| 持久缓存 | 10 项单测 + 跨进程命中烟测 + DuckDB 降级 |
 | 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
 | 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用 |

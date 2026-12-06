@@ -34,6 +34,7 @@ from qrisk.cache import MemoryCache
 from qrisk.cli import detect_chain
 from qrisk.eth import scan_eth
 from qrisk.log import warn
+from qrisk.pcache import PersistentCache, default_db_path
 
 FIELDS = [
     "address", "chain", "address_type", "risk", "risk_label", "has_balance",
@@ -126,6 +127,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=int, default=25, help="单次请求超时秒（默认 25）")
     p.add_argument("--cache-ttl", type=int, default=300, help="缓存 TTL 秒（默认 300）")
     p.add_argument("--cache-size", type=int, default=512, help="缓存最大条目（默认 512）")
+    p.add_argument(
+        "--persist-cache", action="store_true",
+        help="启用磁盘持久缓存（跨进程复用结果；默认 SQLite）",
+    )
+    p.add_argument(
+        "--cache-db", metavar="PATH", default="",
+        help="持久缓存数据库路径（默认 ~/.cache/qrisk/ 下，按后端命名）",
+    )
+    p.add_argument(
+        "--cache-backend", choices=["sqlite", "duckdb"], default="sqlite",
+        help="持久缓存后端（默认 sqlite；duckdb 需 pip install duckdb）",
+    )
     p.add_argument("--rpc", help="ETH RPC 端点")
     p.add_argument("--esplora", help="BTC Esplora 端点")
     p.add_argument("--version", action="version", version=f"qrisk batch {QRISK_VERSION}")
@@ -151,7 +164,18 @@ def main() -> int:
         warn("无有效地址")
         return 2
 
-    cache = MemoryCache(ttl=args.cache_ttl, maxsize=args.cache_size)
+    try:
+        if args.persist_cache:
+            db_path = args.cache_db or default_db_path(args.cache_backend)
+            cache = PersistentCache(
+                db_path, backend=args.cache_backend,
+                ttl=args.cache_ttl, maxsize=args.cache_size,
+            )
+        else:
+            cache = MemoryCache(ttl=args.cache_ttl, maxsize=args.cache_size)
+    except Exception as exc:
+        warn(f"缓存初始化失败: {exc}")
+        return 2
     rate_lock = threading.Lock()
     state = {"last": 0.0}
     rows: list[dict] = []
@@ -182,6 +206,8 @@ def main() -> int:
 
     errs = sum(1 for r in rows if r["error"])
     print(f"[批量扫描] 完成：{total} 地址，{errs} 失败；缓存 {cache.stats()}", file=sys.stderr)
+    if isinstance(cache, PersistentCache):
+        cache.close()
     return 0
 
 

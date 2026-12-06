@@ -51,15 +51,18 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 | `--timeout 秒` | 单次请求超时（默认 25） |
 | `--max-tx N` | 最多扫描交易数（默认 300） |
 | `--offchain-sig-hint` | ETH：声明曾签名链下消息，按中风险线索评估 |
-| `--no-cache` | 禁用内存缓存 |
+| `--no-cache` | 禁用缓存 |
 | `--cache-ttl N` | 缓存 TTL 秒数（默认 300） |
 | `--cache-size N` | 缓存最大条目数（默认 512） |
 | `--cache-stats` | 输出缓存命中统计到 stderr |
+| `--persist-cache` | 启用**磁盘持久缓存**（跨进程复用结果） |
+| `--cache-db PATH` | 缓存数据库路径（默认 `~/.cache/qrisk/` 下） |
+| `--cache-backend sqlite\|duckdb` | 持久缓存后端（默认 `sqlite`） |
 | `--verbose` / `--quiet` | 调试日志 / 静默模式（互斥；日志走 stderr，不污染报告） |
 
 **地址校验**：入口即校验合法性——ETH 校验 `0x` + 40 位十六进制；BTC 校验 Base58Check checksum 与 Bech32 校验和；无法识别的类型直接拒绝（退出码 2）。
 
-**内存缓存**：进程内 LRU + TTL（默认 300 秒 / 512 条，可用 `--cache-ttl` / `--cache-size` 调整）缓存链上响应，批量扫描时避免重复请求；`--no-cache` 禁用，`--cache-stats` 查看命中统计。v0.2 将替换为 SQLite/DuckDB 持久缓存。
+**缓存**：默认使用进程内 LRU + TTL 缓存（300 秒 / 512 条，可用 `--cache-ttl` / `--cache-size` 调整）缓存链上响应。`--persist-cache` 切换为磁盘持久缓存，把相同语义的缓存落到 SQLite 文件，跨进程、跨多次运行复用结果；批量扫描与单地址扫描共享同一数据库。默认路径 `~/.cache/qrisk/qrisk-cache.sqlite3`，可用 `--cache-db` 指定。DuckDB 后端为可选项，需先 `pip install duckdb`，未安装时给出明确提示而非崩溃。`--no-cache` 禁用全部缓存，`--cache-stats` 查看命中统计（含后端与数据库路径）。缓存只存公开链上响应（JSON），不存任何私钥或本地状态。
 
 **依赖复现**：`requirements.txt` 用范围约束（适合快速安装）；需精确复现环境时用 `requirements-lock.txt`（27 个固定版本，含传递依赖），见文件内说明。
 
@@ -127,6 +130,14 @@ python3 scripts/batch_scan.py addresses.csv -o results.csv \
 | `--delay 秒` | 请求最小间隔（默认 0.5），防止触发 429 |
 | `--max-tx N` | 每地址最多扫描交易数（默认 100） |
 | `--cache-ttl` / `--cache-size` | 共享缓存参数（跨地址复用） |
+| `--persist-cache` / `--cache-db` / `--cache-backend` | 磁盘持久缓存（跨批次复用，参数同单地址扫描） |
+
+持久缓存示例——两批扫描命中同一数据库，重复地址不再请求链上：
+
+```bash
+python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
+python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
+```
 
 输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
 
@@ -135,6 +146,9 @@ python3 scripts/batch_scan.py addresses.csv -o results.csv \
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
 
 ```bash
+# 持久缓存单元测试（10 项：序列化 / TTL / LRU / 跨进程 / 后端降级）
+python3 -m unittest discover -s tests -v
+
 # 13 条风险规则分支测试（纯逻辑，无需网络）
 python3 - <<'PY'
 from qrisk.risk import assess_btc, assess_eth
@@ -163,10 +177,8 @@ PY
 4. 后量子密码（PQC）本身也存在密码假设风险，不存在绝对"量子安全"；
 5. 禁止用于攻击、盗窃、资产劫持等非法用途。
 
-## 后续路线（V0.2 计划）
+## 后续路线（V0.2 剩余）
 
-- CSV 批量地址扫描
-- SQLite / DuckDB 缓存，减少重复 RPC 请求
 - 风险量化备注（引用公开量子时间线调研，仅作参考）
 - 网页版一键扫描演示
 - 迁移建议模块：安全策略 + 后量子身份绑定演示思路

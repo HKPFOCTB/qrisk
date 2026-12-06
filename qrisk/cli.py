@@ -9,6 +9,7 @@ from .btc import DEFAULT_ESPLORA, scan_btc
 from .cache import CACHE, MemoryCache
 from .eth import DEFAULT_RPC, scan_eth
 from .log import set_level
+from .pcache import PersistentCache, default_db_path
 from .models import ScanResult
 from .report import DISCLAIMER, render_markdown, render_terminal
 from .utils import validate_eth_address
@@ -50,10 +51,22 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="ETH：已知该 EOA 曾签名链下消息（EIP-191/712），按中风险线索评估",
     )
-    parser.add_argument("--no-cache", action="store_true", help="禁用内存缓存（每次都重新请求）")
+    parser.add_argument("--no-cache", action="store_true", help="禁用缓存（每次都重新请求）")
     parser.add_argument("--cache-stats", action="store_true", help="输出缓存命中统计到 stderr")
     parser.add_argument("--cache-ttl", type=int, default=300, help="缓存 TTL 秒数（默认 300）")
     parser.add_argument("--cache-size", type=int, default=512, help="缓存最大条目数（默认 512）")
+    parser.add_argument(
+        "--persist-cache", action="store_true",
+        help="启用磁盘持久缓存（跨进程复用结果；默认 SQLite）",
+    )
+    parser.add_argument(
+        "--cache-db", metavar="PATH", default="",
+        help="持久缓存数据库路径（默认 ~/.cache/qrisk/ 下，按后端命名）",
+    )
+    parser.add_argument(
+        "--cache-backend", choices=["sqlite", "duckdb"], default="sqlite",
+        help="持久缓存后端（默认 sqlite；duckdb 需 pip install duckdb）",
+    )
     log_group = parser.add_mutually_exclusive_group()
     log_group.add_argument("--verbose", action="store_true", help="输出调试信息（请求/缓存命中）到 stderr")
     log_group.add_argument("--quiet", action="store_true", help="静默模式：仅输出报告结果与错误")
@@ -66,12 +79,27 @@ def main() -> int:
 
     set_level("verbose" if args.verbose else ("quiet" if args.quiet else "normal"))
 
-    # v0.1.x：缓存参数可配置。默认 300/512 与 v0.1.0 行为一致。
-    cache = MemoryCache(
-        ttl=args.cache_ttl,
-        maxsize=args.cache_size,
-        enabled=not args.no_cache,
-    )
+    # v0.2：可选磁盘持久缓存；未启用时沿用内存缓存，默认 300/512 行为不变。
+    try:
+        if args.persist_cache:
+            db_path = args.cache_db or default_db_path(args.cache_backend)
+            cache = PersistentCache(
+                db_path,
+                backend=args.cache_backend,
+                ttl=args.cache_ttl,
+                maxsize=args.cache_size,
+                enabled=not args.no_cache,
+            )
+        else:
+            cache = MemoryCache(
+                ttl=args.cache_ttl,
+                maxsize=args.cache_size,
+                enabled=not args.no_cache,
+            )
+    except Exception as exc:
+        from .log import error
+        error(f"缓存初始化失败：{exc}")
+        return 2
 
     # 入口即校验地址合法性，非法输入直接友好报错（退出码 2）
     from .utils import address_script
