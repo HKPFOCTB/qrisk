@@ -6,16 +6,28 @@ import json
 import sys
 
 from .btc import DEFAULT_ESPLORA, scan_btc
+from .cache import CACHE
 from .eth import DEFAULT_RPC, scan_eth
 from .models import ScanResult
 from .report import DISCLAIMER, render_markdown, render_terminal
+from .utils import validate_eth_address
+
+
+class InvalidAddressError(ValueError):
+    """无法识别或校验失败的链地址。"""
 
 
 def detect_chain(address: str) -> str:
+    """严格识别链类型：0x+40hex → ETH；合法 BTC 前缀 → BTC；否则拒绝。"""
     a = address.strip()
-    if a.lower().startswith("0x") and len(a) == 42:
+    if a.lower().startswith("0x"):
+        validate_eth_address(a)  # 不合格会抛 ValueError
         return "eth"
-    return "btc"
+    if a[0] in "13" or a.lower().startswith(("bc1", "tb1", "bcrt1")):
+        return "btc"
+    raise InvalidAddressError(
+        f"无法识别地址类型：{address[:24]!r}（应为 0x... 的 ETH 地址或 BTC 的 1/3/bc1 地址）"
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,18 +49,41 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="ETH：已知该 EOA 曾签名链下消息（EIP-191/712），按中风险线索评估",
     )
+    parser.add_argument("--no-cache", action="store_true", help="禁用内存缓存（每次都重新请求）")
+    parser.add_argument("--cache-stats", action="store_true", help="输出缓存命中统计到 stderr")
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
     address = args.address.strip()
-    chain = args.chain if args.chain != "auto" else detect_chain(address)
+
+    if args.no_cache:
+        CACHE.enabled = False
+
+    # 入口即校验地址合法性，非法输入直接友好报错（退出码 2）
+    from .utils import address_script
+    try:
+        if args.chain == "btc":
+            address_script(address)
+            chain = "btc"
+        elif args.chain == "eth":
+            validate_eth_address(address)
+            chain = "eth"
+        else:
+            chain = detect_chain(address)
+            # detect_chain 只做前缀识别，这里补一次完整性校验
+            if chain == "btc":
+                address_script(address)
+    except ValueError as exc:
+        print(f"地址校验失败：{exc}", file=sys.stderr)
+        return 2
 
     try:
         if chain == "btc":
             result: ScanResult = scan_btc(
-                address, esplora=args.esplora, timeout=args.timeout, max_tx=args.max_tx
+                address, esplora=args.esplora, timeout=args.timeout,
+                max_tx=args.max_tx, cache=CACHE,
             )
         else:
             result = scan_eth(
@@ -57,10 +92,14 @@ def main() -> int:
                 timeout=args.timeout,
                 max_tx=min(args.max_tx, 100),
                 offchain_sig_hint=args.offchain_sig_hint,
+                cache=CACHE,
             )
     except Exception as exc:
         print(f"扫描失败：{exc}", file=sys.stderr)
         return 2
+
+    if args.cache_stats:
+        print(f"[缓存统计] {CACHE.stats()}", file=sys.stderr)
 
     if args.json:
         print(

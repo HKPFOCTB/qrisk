@@ -1,7 +1,7 @@
 """ETH 链上量子风险扫描器 — Blockchair 列交易 + 公共 RPC 取签名。
 
 从 ECDSA 签名 (r,s,v) 恢复公钥，并用 keccak256(pubkey)[12:] 校验地址归属。
-全程只读公开数据，不接触私钥。
+全程只读公开数据，不接触私钥、不构造交易。
 """
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ import rlp
 from eth_keys import keys
 from eth_utils import keccak
 
-from .models import Exposure, ScanResult
+from .cache import CACHE, MemoryCache, cache_key
+from .models import Exposure, ScanResult, RiskLevel
 from .risk import assess_eth
+from .utils import validate_eth_address
 
 DEFAULT_RPC = "https://ethereum-rpc.publicnode.com"
 DEFAULT_BLOCKCHAIR = "https://api.blockchair.com/ethereum/transactions"
@@ -22,7 +24,13 @@ def _ih(value: str) -> int:
     return int(value, 16)
 
 
-def _rpc(method: str, params: list, url: str, timeout: int) -> dict:
+def _rpc(
+    method: str, params: list, url: str, timeout: int, cache: MemoryCache = CACHE
+) -> dict:
+    key = cache_key(url, method, {"params": repr(params)})
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
     resp = requests.post(
         url,
         json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
@@ -33,7 +41,9 @@ def _rpc(method: str, params: list, url: str, timeout: int) -> dict:
     payload = resp.json()
     if "error" in payload:
         raise RuntimeError(f"RPC {method} 失败: {payload['error']}")
-    return payload["result"]
+    result = payload["result"]
+    cache.set(key, result)
+    return result
 
 
 def _unsigned_hash(tx: dict) -> bytes:
@@ -66,6 +76,23 @@ def _unsigned_hash(tx: dict) -> bytes:
     return keccak(rlp.encode(unsigned))
 
 
+def _unknown_result(address: str, reason: str) -> ScanResult:
+    """数据获取失败时返回 UNKNOWN 报告，而不是让整个命令崩溃。"""
+    return ScanResult(
+        chain="ETH",
+        address=address,
+        address_type="unknown",
+        risk=RiskLevel.UNKNOWN,
+        has_balance=None,
+        balance_desc="未能获取",
+        notes=[
+            f"数据获取失败，无法可靠判定：{reason}。",
+            "按「不强行定级」原则标记为【未知】，请稍后重试或更换数据源端点。",
+        ],
+        evidence_incomplete=True,
+    )
+
+
 def scan_eth(
     address: str,
     rpc: str = DEFAULT_RPC,
@@ -73,33 +100,49 @@ def scan_eth(
     timeout: int = 25,
     max_tx: int = 50,
     offchain_sig_hint: bool = False,
+    cache: MemoryCache = CACHE,
 ) -> ScanResult:
-    if not address.lower().startswith("0x") or len(address) != 42:
-        raise ValueError("无效的 EVM 地址（应为 0x + 40 位十六进制）")
+    validate_eth_address(address)
 
-    code = _rpc("eth_getCode", [address, "latest"], rpc, timeout)
+    # 关键数据获取失败 → 降级 UNKNOWN，不抛异常中断
+    try:
+        code = _rpc("eth_getCode", [address, "latest"], rpc, timeout, cache)
+        balance_wei = int(_rpc("eth_getBalance", [address, "latest"], rpc, timeout, cache), 16)
+    except Exception as exc:
+        return _unknown_result(address, f"RPC 不可用或超时: {exc}")
+
     # EIP-7702 委托 EOA 的 code 以 0xef0100 开头，本质是带私钥的 EOA，不是合约
     is_eip7702 = bool(code and code.startswith("0xef0100"))
     is_contract = bool(code and code not in ("0x", "0x0")) and not is_eip7702
-    balance_wei = int(_rpc("eth_getBalance", [address, "latest"], rpc, timeout), 16)
 
-    resp = requests.get(
-        blockchair,
-        params={"q": f"sender({address.lower()})", "limit": max_tx, "sort": "desc(block_id)"},
-        headers=HEADERS,
-        timeout=timeout,
-    )
-    resp.raise_for_status()
-    rows = resp.json().get("data", [])
+    bc_params = {
+        "q": f"sender({address.lower()})",
+        "limit": max_tx,
+        "sort": "desc(block_id)",
+    }
+    bc_key = cache_key(blockchair, "", bc_params)
+    bc_hit = cache.get(bc_key)
+    if bc_hit is not None:
+        rows = bc_hit
+    else:
+        try:
+            resp = requests.get(
+                blockchair, params=bc_params, headers=HEADERS, timeout=timeout
+            )
+            resp.raise_for_status()
+            rows = resp.json().get("data", [])
+        except Exception as exc:
+            return _unknown_result(address, f"交易索引不可用或解析失败: {exc}")
+        cache.set(bc_key, rows)
+
     exposures: list[Exposure] = []
     failures = 0
-
     for row in rows:
         txid = row.get("hash", "")
         if not txid:
             continue
         try:
-            tx = _rpc("eth_getTransactionByHash", [txid], rpc, timeout)
+            tx = _rpc("eth_getTransactionByHash", [txid], rpc, timeout, cache)
             if not tx:
                 continue
             msg_hash = _unsigned_hash(tx)
@@ -123,7 +166,7 @@ def scan_eth(
             continue
 
     # 证据完整性：Blockchair 免费层按 limit 截断，达到上限即视为可能不完整
-    evidence_incomplete = len(rows) >= max_tx
+    evidence_incomplete = len(rows) >= max_tx or failures > 0
     level, notes = assess_eth(
         balance_wei > 0,
         bool(exposures),
@@ -136,14 +179,13 @@ def scan_eth(
     notes.append(f"扫描范围：最近 {len(rows)} 笔由该地址发出的交易（Blockchair 提供）。")
     if evidence_incomplete:
         notes.append(
-            "evidence_incomplete = true：行数触及 limit，可能有更多交易未检查；"
-            "低/中风险已降级为【未知】。高风险依据已恢复并校验的公钥证据，不受截断影响。"
+            "evidence_incomplete = true：行数触及 limit 或存在签名恢复失败；"
+            "低/中风险已降级为【未知】。高风险依据已恢复并校验的公钥证据，不受影响。"
         )
     if failures:
         notes.append(f"{failures} 笔交易签名恢复失败，可能因 RPC 限流或异常交易类型。")
     notes.append("公共 RPC 有速率限制，缓存节点可能返回滞后数据；余额与代码状态以全节点索引为准。")
 
-    result_exposures = exposures
     return ScanResult(
         chain="ETH",
         address=address,
@@ -151,7 +193,7 @@ def scan_eth(
         risk=level,
         has_balance=balance_wei > 0,
         balance_desc=f"{balance_wei} wei ({balance_wei / 1e18:.6f} ETH)",
-        exposures=result_exposures,
+        exposures=exposures,
         notes=notes,
         tx_scanned=len(rows),
         evidence_incomplete=evidence_incomplete,

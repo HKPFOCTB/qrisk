@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import requests
 
-from .models import Exposure, ScanResult
+from .cache import CACHE, MemoryCache, cache_key
+from .models import Exposure, ScanResult, RiskLevel
 from .risk import assess_btc
 from .utils import address_script, hash160, parse_pushdata
 
@@ -14,15 +15,23 @@ DEFAULT_ESPLORA = "https://blockstream.info/api"
 HEADERS = {"User-Agent": "qrisk/0.1 (public-chain research tool)"}
 
 
-def _get(path: str, base: str, timeout: int):
+def _get(path: str, base: str, timeout: int, cache: MemoryCache = CACHE):
+    key = cache_key(base, path)
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
     try:
         resp = requests.get(base + path, headers=HEADERS, timeout=timeout)
         if resp.status_code == 404:
             raise RuntimeError("地址无历史记录或地址无效")
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
     except requests.RequestException as exc:
         raise RuntimeError(f"Esplora 请求失败: {exc}") from exc
+    except ValueError as exc:
+        raise RuntimeError(f"Esplora 响应解析失败: {exc}") from exc
+    cache.set(key, data)
+    return data
 
 
 def scan_btc(
@@ -30,10 +39,23 @@ def scan_btc(
     esplora: str = DEFAULT_ESPLORA,
     timeout: int = 25,
     max_tx: int = 300,
+    cache: MemoryCache = CACHE,
 ) -> ScanResult:
-    atype, commitment = address_script(address)
+    atype, commitment = address_script(address)  # 地址合法性校验失败直接抛 ValueError
 
-    stats = _get(f"/address/{address}", esplora, timeout)
+    try:
+        stats = _get(f"/address/{address}", esplora, timeout, cache)
+        txs = _get(f"/address/{address}/txs", esplora, timeout, cache)
+    except Exception as exc:
+        return ScanResult(
+            chain="BTC", address=address, address_type=atype,
+            risk=RiskLevel.UNKNOWN, has_balance=None, balance_desc="未能获取",
+            notes=[
+                f"数据获取失败，无法可靠判定：{exc}。",
+                "按「不强行定级」原则标记为【未知】，请稍后重试或更换 Esplora 端点。",
+            ],
+            evidence_incomplete=True,
+        )
     chain, mempool = stats.get("chain_stats", {}), stats.get("mempool_stats", {})
     funded = chain.get("funded_txo_sum", 0) + mempool.get("funded_txo_sum", 0)
     spent = chain.get("spent_txo_sum", 0) + mempool.get("spent_txo_sum", 0)
@@ -41,7 +63,6 @@ def scan_btc(
     tx_count = chain.get("tx_count", 0) + mempool.get("tx_count", 0)
     spent_count = chain.get("spent_txo_count", 0) + mempool.get("spent_txo_count", 0)
 
-    txs = _get(f"/address/{address}/txs", esplora, timeout)
     selected = txs[:max_tx]
     exposures: list[Exposure] = []
 

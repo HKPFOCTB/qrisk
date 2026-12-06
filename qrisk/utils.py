@@ -16,6 +16,17 @@ def hash160(b: bytes) -> bytes:
     return hashlib.new("ripemd160", sha256(b)).digest()
 
 
+def validate_eth_address(address: str) -> str:
+    """校验 EVM 地址：0x + 40 位十六进制，返回规范化小写形式。"""
+    a = address.strip()
+    if not (a.startswith("0x") or a.startswith("0X")) or len(a) != 42:
+        raise ValueError("无效的 EVM 地址（应为 0x + 40 位十六进制）")
+    body = a[2:]
+    if any(c not in "0123456789abcdefABCDEF" for c in body):
+        raise ValueError("无效的 EVM 地址（含非十六进制字符）")
+    return a.lower()
+
+
 def b58decode(s: str) -> bytes:
     n = 0
     for ch in s:
@@ -79,16 +90,28 @@ def bech32_decode(addr: str) -> tuple[int, bytes]:
     return version, program
 
 
+def _validate_b58_checksum(s: str) -> None:
+    """校验 Base58Check 地址：double-SHA256 前 4 字节 == 尾部 4 字节校验和。"""
+    if any(c not in _B58 for c in s):
+        raise ValueError("invalid base58 character")
+    raw = b58decode(s)
+    if len(raw) < 5:
+        raise ValueError("invalid base58 address length")
+    payload, checksum = raw[:-4], raw[-4:]
+    if sha256(sha256(payload))[:4] != checksum:
+        raise ValueError("invalid base58 checksum")
+
+
 def address_script(address: str) -> tuple[str, str]:
-    """返回 (脚本类型, 地址承诺的 hex：hash160 或 taproot program)。"""
+    """返回 (脚本类型, 地址承诺的 hex：hash160 或 taproot program)。含合法性校验。"""
     a = address.strip()
     if not a:
         raise ValueError("empty address")
     if a[0] in "13":
+        _validate_b58_checksum(a)
         raw = b58decode(a)
-        if len(raw) < 25:
-            raise ValueError("invalid base58 address length")
-        # 注意：此处不校验 checksum，Esplora 会进一步验证地址有效性
+        if len(raw) != 25 or raw[0] != 0x00:
+            raise ValueError("invalid base58 address version/length")
         return ("p2pkh" if a[0] == "1" else "p2sh"), raw[1:21].hex()
     if a.lower().startswith(("bc1", "tb1", "bcrt1")):
         version, prog = bech32_decode(a)
