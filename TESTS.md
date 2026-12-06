@@ -124,7 +124,7 @@ PY
 ### 4.1 持久缓存测试（v0.2，SQLite 默认）
 
 ```bash
-# 单元测试（33 项：缓存 11 + 迁移建议 9 + 置信度 13）
+# 单元测试（47 项：缓存 11 + 迁移建议 9 + 置信度 13 + Web 14）
 python3 -m unittest discover -s tests -v
 
 # 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
@@ -139,7 +139,7 @@ diff <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-1.json'))['ri
      <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-2.json'))['risk'])")
 ```
 
-**预期**：33 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+**预期**：47 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
 
 ### 4.2 增强统计与降级 / 清理子命令（v0.2）
 
@@ -238,6 +238,74 @@ grep -q "## 置信度与证据权重" /tmp/conf.md && echo "MD 段落 OK"
 
 ---
 
+## 6.3 本地 Web Demo 测试（v0.2）
+
+```bash
+# 14 项单测：页面/健康检查、地址校验、限流、超时、上游失败、不持久化
+# 扫描器以桩替换，不依赖真实网络
+python3 -m unittest discover -s tests -p "test_web.py" -v
+
+# 手动烟测（另开终端，服务会独占当前终端）
+python3 -m qrisk web --port 8765
+```
+
+```bash
+# 1) 页面可访问且带免责声明
+curl -sS -o /tmp/index.html -w "HTTP %{http_code}\n" http://127.0.0.1:8765/
+grep -q "免责声明" /tmp/index.html && echo "页面含免责 OK"
+
+# 2) 健康检查：声明不持久化
+curl -sS http://127.0.0.1:8765/healthz
+
+# 3) 只监听 127.0.0.1（不应出现 0.0.0.0）
+ss -ltn 2>/dev/null | grep 8765
+
+# 4) 非法地址 → 400 + 规范错误 JSON（无堆栈）
+curl -sS -X POST http://127.0.0.1:8765/scan \
+  -H 'Content-Type: application/json' -d '{"address":"abc"}' -w "\nHTTP %{http_code}\n"
+
+# 5) 合法地址 → 200，字段与 CLI 一致
+curl -sS -X POST http://127.0.0.1:8765/scan \
+  -H 'Content-Type: application/json' \
+  -d '{"address":"1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo"}' -o /tmp/web.json
+python3 -m qrisk 1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo --quiet --json > /tmp/cli.json
+python3 - <<'PY'
+import json
+a = json.load(open("/tmp/web.json")); b = json.load(open("/tmp/cli.json"))
+a.pop("scanned_at"); b.pop("scanned_at")
+assert a == b, "web 与 CLI 输出不一致"
+print("web 与 CLI 输出一致")
+PY
+
+# 6) 限流（可选）：需 min-interval 大于单次扫描耗时才能稳定观察
+#    默认 1s 时，扫描本身通常已超过 1s，连续请求会正常返回 200——这符合
+#    「两次扫描之间至少间隔 N 秒」的语义，不是缺陷。
+#    若要看 429，请用较大间隔启动：qrisk web --port 8765 --min-interval 15
+curl -sS -o /dev/null -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8765/scan \
+  -H 'Content-Type: application/json' \
+  -d '{"address":"1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo"}'
+```
+
+**预期**：
+
+| 检查项 | 预期 |
+| --- | --- |
+| `GET /` | 200，HTML 含「免责声明」 |
+| `GET /healthz` | `{"ok":true,"mode":"local-demo","persistent_storage":false}` |
+| 监听地址 | 只有 `127.0.0.1:<port>`，无 `0.0.0.0` |
+| 非法地址 | 400，`error.code=invalid_address`，响应无 `Traceback` |
+| 合法地址 | 200，含 `risk` / `confidence` / `migration_tips` / `disclaimer` |
+| 与 CLI 一致 | 除 `scanned_at` 外所有字段完全相同 |
+| 限流 | `--min-interval 15` 启动时，第二次连续请求返回 429 / `rate_limited`；默认 1s 时通常不触发（扫描耗时已超过间隔） |
+| `GET /docs` `/openapi.json` | 404（不暴露 API 文档） |
+| 持久化 | 仅进程内缓存，不生成数据库文件；页面无 Cookie / localStorage |
+
+> Web 单测里扫描器被替换为桩，因此可离线运行；`test_scan_success_and_payload_matches_cli`
+> 直接断言 `POST /scan` 的响应等于 `report.result_payload(sample)`，从代码层面锁住
+> 「Web 与 CLI 输出一致」这一约束。
+
+---
+
 ## 7. 边界 case（建议后续提为 GitHub issue）
 
 > 以下为本基线已知但未覆盖的边界，按项目规范应逐条建 issue 跟踪。
@@ -265,5 +333,6 @@ grep -q "## 置信度与证据权重" /tmp/conf.md && echo "MD 段落 OK"
 | 持久缓存 | 11 项单测 + 跨进程命中烟测 + DuckDB 降级 + cache clear |
 | 迁移建议 | 9 项单测（分级/链/去重/红线）+ 三输出 smoke |
 | 置信度 | 13 项单测（分级/因子/不确定性/不改等级）+ 四输出 smoke |
+| 本地 Web Demo | 14 项单测（路由/校验/限流/超时/失败/不持久化）+ 真实 HTTP 烟测 |
 | 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
 | 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用（均含迁移建议） |

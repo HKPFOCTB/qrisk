@@ -23,6 +23,10 @@
 
 ![ETH EOA 地址扫描](figures/terminal_eth.png)
 
+本地 Web Demo（`qrisk web`，仅 127.0.0.1）：
+
+![本地 Web Demo](figures/web_demo.png)
+
 ## 快速开始
 
 ```bash
@@ -37,6 +41,9 @@ python3 -m qrisk bc1pge0tgdp5c... --md report.md
 
 # JSON 输出，适合批量脚本处理
 python3 -m qrisk <address> --json
+
+# 本地 Web 演示（仅 127.0.0.1；需先 pip install -r requirements-web.txt）
+python3 -m qrisk web
 
 # ETH：已知该地址曾签名链下消息（EIP-191/712），按中风险线索评估
 python3 -m qrisk <eth-address> --offchain-sig-hint
@@ -165,12 +172,47 @@ python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 
 输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
 
+## 本地 Web Demo（v0.2）
+
+`qrisk web` 启动一个**只监听 127.0.0.1** 的单页演示。扫描请求复用同一套 CLI 链路
+（校验 → 扫描器 → 风险判定 → 置信度 → 迁移建议），返回的 JSON 与
+`qrisk <address> --json` 完全一致（两者共用 `report.result_payload()`）。
+
+```bash
+pip install -r requirements-web.txt   # 可选依赖，仅 Web Demo 需要
+qrisk web                      # 默认 http://127.0.0.1:8000
+qrisk web --port 8765 --min-interval 1.5
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--port N` | 本地端口（默认 8000） |
+| `--min-interval 秒` | 两次扫描的最小间隔（默认 1.0，仅防误刷） |
+| `--timeout 秒` | 单次上游请求超时（默认 25） |
+| `--max-tx N` | 最多扫描交易数（默认 300） |
+
+接口只有一个：`POST /scan`，请求体 `{"address": "...", "chain": "auto"}`。
+错误统一为 `{"error": {"code", "message", "hint"}}`，可能的 code：
+`invalid_address`（400）、`rate_limited`（429）、`scan_timeout`（504）、
+`scan_failed`（502）、`internal_error`（500）。异常不会以堆栈形式返回前端。
+
+**边界（写进代码与页面）**：
+
+- 仅本地演示，**不提供公网部署方案**：host 固定 `127.0.0.1`，没有修改入口；
+- **不持久化**：只用进程内 `MemoryCache`，不写磁盘、不落库，不保存输入地址与扫描结果；页面无 Cookie / localStorage；
+- **刻意不复用 `--persist-cache`**：持久缓存会把地址相关信息写入磁盘，与页面上「不保存」的承诺冲突，因此 Web 端强制走内存缓存；
+- 不做高并发：全局最小间隔 + 单飞互斥，仅防误刷；适合单次、少量地址；
+- 关闭 `/docs` 与 `/openapi.json`，避免被当成可集成的公开 API。
+
+> ⚠ 请勿通过反向代理、端口映射或内网穿透把该服务暴露到公网。公开部署需自行补齐鉴权、
+> 限流、审计与资源隔离，本仓库不提供这些能力，也不建议这样做。
+
 ## 测试
 
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
 
 ```bash
-# 单元测试（33 项：缓存 11 + 迁移建议 9 + 置信度 13）
+# 单元测试（47 项：缓存 11 + 迁移建议 9 + 置信度 13 + Web 14）
 python3 -m unittest discover -s tests -v
 
 # 13 条风险规则分支测试（纯逻辑，无需网络）
@@ -201,10 +243,16 @@ PY
 4. 后量子密码（PQC）本身也存在密码假设风险，不存在绝对"量子安全"；
 5. 禁止用于攻击、盗窃、资产劫持等非法用途。
 
-## 后续路线（V0.2 剩余）
+## 后续路线
 
-- 风险量化备注（引用公开量子时间线调研，仅作参考）
-- 网页版一键扫描演示
+v0.2 已全部完成：CSV 批量扫描、SQLite / DuckDB 持久缓存、后量子迁移建议、
+置信度与证据权重备注、本地 Web Demo。
+
+后续候选（尚未开始）：
+
+- 更多链的暴露模型（Solana / Cosmos 等账户体系差异较大，需单独建模）
+- 暴露路径时间线可视化
+- 自建索引源支持，降低对公共 API 与限流策略的依赖
 
 ## 开放数据报告
 

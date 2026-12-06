@@ -25,6 +25,10 @@ qrisk answers: does this address still hold funds? Is the public key already on-
 
 ![ETH EOA scan](figures/terminal_eth.png)
 
+Local web demo (`qrisk web`, 127.0.0.1 only):
+
+![Local web demo](figures/web_demo.png)
+
 ## Quick start
 
 ```bash
@@ -39,6 +43,9 @@ python3 -m qrisk bc1pge0tgdp5c... --md report.md
 
 # JSON output for batch scripts
 python3 -m qrisk <address> --json
+
+# local web demo (127.0.0.1 only; install extras first: pip install -r requirements-web.txt)
+python3 -m qrisk web
 
 # ETH: known off-chain message signature (EIP-191/712) → medium-risk hint
 python3 -m qrisk <eth-address> --offchain-sig-hint
@@ -164,12 +171,49 @@ python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 
 Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
 
+## Local web demo (v0.2)
+
+`qrisk web` serves a single-page demo that **binds to 127.0.0.1 only**. Scans go through
+the same CLI pipeline (validation → scanner → risk → confidence → migration), and the
+returned JSON is byte-for-byte identical to `qrisk <address> --json` — both share
+`report.result_payload()`.
+
+```bash
+pip install -r requirements-web.txt   # optional extras, only needed for the web demo
+qrisk web                      # http://127.0.0.1:8000 by default
+qrisk web --port 8765 --min-interval 1.5
+```
+
+| Flag | Purpose |
+| --- | --- |
+| `--port N` | Local port (default 8000) |
+| `--min-interval seconds` | Minimum gap between scans (default 1.0; anti-misclick only) |
+| `--timeout seconds` | Per-request upstream timeout (default 25) |
+| `--max-tx N` | Max transactions scanned (default 300) |
+
+There is exactly one endpoint: `POST /scan` with `{"address": "...", "chain": "auto"}`.
+Errors are always `{"error": {"code", "message", "hint"}}` with codes
+`invalid_address` (400), `rate_limited` (429), `scan_timeout` (504),
+`scan_failed` (502), `internal_error` (500). Stack traces are never returned to the browser.
+
+**Boundaries (enforced in code and stated on the page):**
+
+- Local demo only — **no public deployment path**: host is hard-coded to `127.0.0.1` with no override;
+- **No persistence**: process-local `MemoryCache` only, nothing written to disk, no address or result retention; the page uses no cookies or localStorage;
+- **Persistent cache is deliberately not reused**: it would write address data to disk and contradict the "nothing is saved" promise, so the web layer always uses the in-memory cache;
+- No high-concurrency design: a global minimum interval plus single-flight mutex, anti-misclick only;
+- `/docs` and `/openapi.json` are disabled so it is not mistaken for an integrable public API.
+
+> ⚠ Do not expose this service through a reverse proxy, port mapping or tunnel. Public
+> deployment would require authentication, rate limiting, auditing and resource isolation
+> that this repository does not provide — and is not recommended.
+
 ## Tests
 
 Full cases, expected risk results and edge cases are in [TESTS.md](TESTS.md):
 
 ```bash
-# Unit tests (33: cache 11 + migration 9 + confidence 13)
+# Unit tests (47: cache 11 + migration 9 + confidence 13 + web 14)
 python3 -m unittest discover -s tests -v
 ```
 
@@ -192,10 +236,16 @@ python3 scripts/aggregate.py
 
 Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPORT.md` / `REPORT_EN.md`. See [RESEARCH_PLAN.md](RESEARCH_PLAN.md) for methodology.
 
-## Roadmap (remaining v0.2 items)
+## Roadmap
 
-- Risk quantification notes (citing public quantum-timeline surveys, informational only)
-- One-click web scanner demo
+v0.2 is fully shipped: CSV batch scanning, SQLite / DuckDB persistent cache, post-quantum
+migration guidance, confidence & evidence weighting, and the local web demo.
+
+Next candidates (not started):
+
+- Exposure models for more chains (Solana / Cosmos account semantics differ and need separate modelling)
+- Exposure-path timeline visualisation
+- Self-hosted indexer support to reduce reliance on public APIs and rate limits
 
 ## License
 

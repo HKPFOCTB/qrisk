@@ -17,6 +17,32 @@ DISCLAIMER = """## 免责声明（红线）
 5. 禁止用于攻击、盗窃、资产劫持等非法用途。"""
 
 
+def result_payload(result: ScanResult) -> dict:
+    """结构化结果（JSON 序列化前的 dict）。
+
+    CLI 的 `--json` 与本地 Web Demo 的 `POST /scan` 共用本函数，
+    确保两条路径返回完全一致的字段与取值。
+    """
+    return {
+        "chain": result.chain,
+        "address": result.address,
+        "address_type": result.address_type,
+        "risk": result.risk.value,
+        "risk_label": result.risk.label,
+        "has_balance": result.has_balance,
+        "balance_desc": result.balance_desc,
+        "tx_scanned": result.tx_scanned,
+        "evidence_incomplete": result.evidence_incomplete,
+        "offchain_sig_hint": result.offchain_sig_hint,
+        "scanned_at": result.scanned_at,
+        "exposures": [e.as_dict() for e in result.exposures],
+        "notes": result.notes,
+        "confidence": assess_confidence(result).as_dict(),
+        "migration_tips": [t.as_dict() for t in recommendations(result)],
+        "disclaimer": DISCLAIMER,
+    }
+
+
 def _tips_for(result: ScanResult) -> list[MigrationTip]:
     """迁移建议只计算一次，各渲染函数复用。"""
     return recommendations(result)

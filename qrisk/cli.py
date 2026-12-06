@@ -6,33 +6,21 @@ import json
 import sys
 from pathlib import Path
 
-from .btc import DEFAULT_ESPLORA, scan_btc
-from .cache import CACHE, MemoryCache
-from .confidence import assess as assess_confidence
-from .eth import DEFAULT_RPC, scan_eth
+from .btc import DEFAULT_ESPLORA
+from .cache import MemoryCache
+from .eth import DEFAULT_RPC
 from .log import set_level
-from .migration import recommendations
 from .models import ScanResult
 from .pcache import PersistentCache, default_db_path
-from .report import DISCLAIMER, render_markdown, render_terminal
-from .utils import validate_eth_address
+from .report import render_markdown, render_terminal, result_payload
+from .scan import InvalidAddressError, detect_chain, resolve_chain, scan_address
 
-
-class InvalidAddressError(ValueError):
-    """无法识别或校验失败的链地址。"""
-
-
-def detect_chain(address: str) -> str:
-    """严格识别链类型：0x+40hex → ETH；合法 BTC 前缀 → BTC；否则拒绝。"""
-    a = address.strip()
-    if a.lower().startswith("0x"):
-        validate_eth_address(a)  # 不合格会抛 ValueError
-        return "eth"
-    if a[0] in "13" or a.lower().startswith(("bc1", "tb1", "bcrt1")):
-        return "btc"
-    raise InvalidAddressError(
-        f"无法识别地址类型：{address[:24]!r}（应为 0x... 的 ETH 地址或 BTC 的 1/3/bc1 地址）"
-    )
+__all__ = [
+    "main",
+    "build_parser",
+    "detect_chain",
+    "InvalidAddressError",
+]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -135,10 +123,57 @@ def handle_cache_command(argv: list[str]) -> int:
     return 2
 
 
+def build_web_parser() -> argparse.ArgumentParser:
+    """qrisk web —— 本地 Web 演示（只监听 127.0.0.1，不面向公网）。"""
+    parser = argparse.ArgumentParser(
+        prog="qrisk web",
+        description="启动本地 Web 演示（仅绑定 127.0.0.1，禁止公网暴露）",
+        epilog="注意：仅供本机单次、少量地址演示，未做生产级防护与并发设计。",
+    )
+    parser.add_argument("--port", type=int, default=8000, help="本地端口（默认 8000）")
+    parser.add_argument(
+        "--min-interval", type=float, default=1.0,
+        help="两次扫描的最小间隔秒数（默认 1.0，仅防误刷，非生产级限流）",
+    )
+    parser.add_argument("--timeout", type=int, default=25, help="单次上游请求超时（秒，默认 25）")
+    parser.add_argument("--max-tx", type=int, default=300, help="最多扫描的交易数（默认 300）")
+    return parser
+
+
+def handle_web_command(argv: list[str]) -> int:
+    """处理 `qrisk web ...`，阻塞运行本地服务。"""
+    args = build_web_parser().parse_args(argv)
+    if not 1 <= args.port <= 65535:
+        print(f"[web] 端口超出范围：{args.port}（应在 1-65535）", file=sys.stderr)
+        return 2
+    if args.min_interval < 0:
+        print("[web] --min-interval 不能为负数", file=sys.stderr)
+        return 2
+
+    try:
+        from .web import serve
+    except ImportError as exc:
+        print(
+            f"[web] 缺少 Web 依赖：{exc}\n"
+            "      请先安装：pip install fastapi uvicorn",
+            file=sys.stderr,
+        )
+        return 2
+
+    return serve(
+        port=args.port,
+        min_interval=args.min_interval,
+        timeout=args.timeout,
+        max_tx=args.max_tx,
+    )
+
+
 def main() -> int:
-    # 子命令分发：qrisk cache clear ... 不经过地址扫描
+    # 子命令分发：qrisk cache ... / qrisk web ... 不经过地址扫描
     if len(sys.argv) > 1 and sys.argv[1] == "cache":
         return handle_cache_command(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "web":
+        return handle_web_command(sys.argv[2:])
 
     args = build_parser().parse_args()
     address = args.address.strip()
@@ -168,39 +203,24 @@ def main() -> int:
         return 2
 
     # 入口即校验地址合法性，非法输入直接友好报错（退出码 2）
-    from .utils import address_script
     try:
-        if args.chain == "btc":
-            address_script(address)
-            chain = "btc"
-        elif args.chain == "eth":
-            validate_eth_address(address)
-            chain = "eth"
-        else:
-            chain = detect_chain(address)
-            # detect_chain 只做前缀识别，这里补一次完整性校验
-            if chain == "btc":
-                address_script(address)
+        resolve_chain(address, args.chain)
     except ValueError as exc:
         from .log import error
         error(f"地址校验失败：{exc}")
         return 2
 
     try:
-        if chain == "btc":
-            result: ScanResult = scan_btc(
-                address, esplora=args.esplora, timeout=args.timeout,
-                max_tx=args.max_tx, cache=cache,
-            )
-        else:
-            result = scan_eth(
-                address,
-                rpc=args.rpc,
-                timeout=args.timeout,
-                max_tx=min(args.max_tx, 100),
-                offchain_sig_hint=args.offchain_sig_hint,
-                cache=cache,
-            )
+        result: ScanResult = scan_address(
+            address,
+            args.chain,
+            esplora=args.esplora,
+            rpc=args.rpc,
+            timeout=args.timeout,
+            max_tx=args.max_tx,
+            offchain_sig_hint=args.offchain_sig_hint,
+            cache=cache,
+        )
     except Exception as exc:
         from .log import error
         error(f"扫描失败：{exc}")
@@ -210,30 +230,7 @@ def main() -> int:
         print(f"[缓存统计] {cache.stats()}", file=sys.stderr)
 
     if args.json:
-        print(
-            json.dumps(
-                {
-                    "chain": result.chain,
-                    "address": result.address,
-                    "address_type": result.address_type,
-                    "risk": result.risk.value,
-                    "risk_label": result.risk.label,
-                    "has_balance": result.has_balance,
-                    "balance_desc": result.balance_desc,
-                    "tx_scanned": result.tx_scanned,
-                    "evidence_incomplete": result.evidence_incomplete,
-                    "offchain_sig_hint": result.offchain_sig_hint,
-                    "scanned_at": result.scanned_at,
-                    "exposures": [e.as_dict() for e in result.exposures],
-                    "notes": result.notes,
-                    "confidence": assess_confidence(result).as_dict(),
-                    "migration_tips": [t.as_dict() for t in recommendations(result)],
-                    "disclaimer": DISCLAIMER,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        print(json.dumps(result_payload(result), ensure_ascii=False, indent=2))
     else:
         print(render_terminal(result))
 

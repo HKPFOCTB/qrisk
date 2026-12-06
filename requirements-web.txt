@@ -1,0 +1,8 @@
+# 可选依赖：仅本地 Web Demo（`qrisk web`）需要
+# 安装：pip install -r requirements-web.txt
+#
+# 说明：核心 CLI 与批量脚本不依赖这两个包；未安装时 `qrisk web` 会给出
+# 安装提示并退出（退出码 2），不影响其他功能。
+fastapi>=0.100
+uvicorn>=0.23
+httpx>=0.24

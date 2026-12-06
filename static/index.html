@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>qrisk · 链上量子风险扫描（本地演示）</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="disclaimer" role="note">
+  <strong>免责声明</strong>
+  <span>本工具仅用于风险评估演示，不提供交易建议，不保证量子安全；仅限本地运行，禁止部署为线上公开服务。</span>
+  <span class="disclaimer-sub">页面不保存任何输入地址与扫描结果，无 Cookie、无 localStorage。</span>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>qrisk<span class="cursor">_</span></h1>
+    <p class="tagline">链上量子风险扫描 · 公钥暴露面评估</p>
+    <p class="meta">
+      本地演示 · 结果与 <code>qrisk &lt;address&gt; --json</code> 一致 · 不做高并发
+    </p>
+  </section>
+
+  <form id="scan-form" autocomplete="off">
+    <label for="address">BTC / ETH 地址</label>
+    <div class="input-row">
+      <input
+        id="address"
+        name="address"
+        type="text"
+        spellcheck="false"
+        maxlength="128"
+        placeholder="0x… / 1… / 3… / bc1…"
+        aria-describedby="addr-hint"
+      >
+      <button id="submit" type="submit">扫描</button>
+    </div>
+    <p id="addr-hint" class="hint">
+      ETH 需 <code>0x</code> + 40 位十六进制；BTC 需通过 Base58Check / Bech32 校验和。
+    </p>
+    <div class="examples">
+      <span>示例（需联网）：</span>
+      <button type="button" class="chip" data-addr="1MVG5a32pzBR4r5dMd8mAucDo3vhFMtSvo">BTC</button>
+      <button type="button" class="chip" data-addr="0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045">ETH</button>
+    </div>
+  </form>
+
+  <div id="status" class="status" role="status" hidden></div>
+
+  <section id="result" class="result" hidden aria-live="polite">
+    <div class="risk-line">
+      <span id="risk-badge" class="badge">—</span>
+      <span id="risk-meta" class="risk-meta"></span>
+    </div>
+
+    <dl class="kv" id="kv"></dl>
+
+    <section class="block">
+      <h2>判定依据</h2>
+      <ul id="notes" class="notes"></ul>
+    </section>
+
+    <section class="block">
+      <h2>公钥暴露证据</h2>
+      <div id="exposures"></div>
+    </section>
+
+    <section class="block">
+      <h2>置信度与证据权重</h2>
+      <p class="block-lead" id="conf-lead"></p>
+      <div id="conf-factors"></div>
+      <div id="conf-uncertainty"></div>
+    </section>
+
+    <section class="block">
+      <h2>后量子迁移建议 <span class="muted">（规划方向，非操作指令）</span></h2>
+      <div id="tips" class="tips"></div>
+    </section>
+
+    <p class="result-disclaimer">
+      本页面输出不是正式安全审计报告，不可单独作为资产处置依据；不预测 Q-Day，不承诺绝对量子安全。
+    </p>
+  </section>
+</main>
+
+<footer>
+  <span>qrisk · 研究用途</span>
+  <span>仅 127.0.0.1 本地访问</span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
