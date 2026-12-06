@@ -1,0 +1,158 @@
+# qrisk 测试用例与预期结果（v0.1 基线）
+
+本文档定义可复现的测试用例。**风险等级描述的是「公钥暴露面」，不是被攻击概率**；
+断言的是规则输出，不代表真实世界会被攻击。
+
+运行前：`pip install -r requirements.txt`，在仓库根目录执行。
+
+---
+
+## 1. 风险规则单元测试（13 条，纯逻辑、无需网络）
+
+直接验证 `risk.py` 的所有判定分支，最快、最稳定：
+
+```bash
+python3 - <<'PY'
+from qrisk.risk import assess_btc, assess_eth
+from qrisk.models import Exposure
+from qrisk.models import RiskLevel as R
+exp = [Exposure(txid="abc", mechanism="p2pkh_input", detail="x", verified=True)]
+cases = [
+ ("BTC 暴露+余额>0", assess_btc("p2pkh", True, exp, spent_count=1)[0], R.HIGH),
+ ("BTC 暴露+余额=0", assess_btc("p2pkh", False, exp, spent_count=1)[0], R.MEDIUM),
+ ("BTC 未暴露+余额>0+截断", assess_btc("p2pkh", True, [], evidence_incomplete=True)[0], R.UNKNOWN),
+ ("BTC 未暴露+余额>0+完整", assess_btc("p2pkh", True, [], evidence_incomplete=False)[0], R.LOW),
+ ("BTC P2TR+余额>0", assess_btc("p2tr", True, [])[0], R.HIGH),
+ ("BTC P2TR+余额=0", assess_btc("p2tr", False, [])[0], R.LOW),
+ ("BTC P2SH+余额>0", assess_btc("p2sh", True, [])[0], R.MEDIUM),
+ ("ETH 已恢复+余额>0", assess_eth(True, True, False)[0], R.HIGH),
+ ("ETH 已恢复+余额=0", assess_eth(False, True, False)[0], R.MEDIUM),
+ ("ETH 链下签名线索", assess_eth(True, False, False, offchain_sig_hint=True)[0], R.MEDIUM),
+ ("ETH 合约账户", assess_eth(True, False, True)[0], R.MEDIUM),
+ ("ETH 干净+完整", assess_eth(True, False, False, evidence_incomplete=False)[0], R.LOW),
+ ("ETH 干净+截断", assess_eth(True, False, False, evidence_incomplete=True)[0], R.UNKNOWN),
+]
+ok = sum(1 for _, g, w in cases if g == w)
+for n, g, w in cases: print(f"  [{'PASS' if g==w else 'FAIL'}] {n}: {g.value}")
+print(f"\n{ok}/{len(cases)} passed")
+assert ok == len(cases)
+PY
+```
+
+**预期**：13/13 passed。
+
+---
+
+## 2. 地址合法性校验测试
+
+```bash
+python3 - <<'PY'
+from qrisk.utils import validate_eth_address, address_script
+from qrisk.cli import detect_chain
+
+valid = [
+    ("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "eth"),
+    ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "btc"),
+    ("bc1qq2mvrp4g3ugd424dw4xv53rgsf8szkrv853jrc", "btc"),
+    ("bc1pge0tgdp5c9wmjlq3ge694fne4jterr773u9amv0m4jum2cxa255s3r7k2j", "btc"),
+]
+for addr, want in valid:
+    got = detect_chain(addr)
+    assert got == want, (addr, got, want)
+    print(f"  [PASS] {addr[:20]}... -> {got}")
+
+invalid = ["0xZZZZ", "0x123", "hello123", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNaX"]
+for addr in invalid:
+    try:
+        detect_chain(addr)
+    except ValueError:
+        print(f"  [PASS] 拒绝非法地址 {addr[:20]}...")
+    else:
+        raise AssertionError(f"未拒绝非法地址: {addr}")
+PY
+```
+
+**预期**：4 个合法地址识别正确，4 个非法地址（含 checksum 错误）被拒绝。
+
+---
+
+## 3. 端到端测试地址（真实链上数据，结果随时间可能变化）
+
+> 注意：余额与交易状态会随链上变化；以下为 **2026-12-06** 实测快照。
+> `inc=true`（evidence_incomplete）时，低/中风险会降级为未知。
+
+| 地址 | 链 / 类型 | 预期风险 | 说明 |
+| --- | --- | --- | --- |
+| `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` | BTC / P2PKH | ⚪ UNKNOWN（曾为 🟢 低） | 中本聪创世地址，`spent_txo_count=0` 从未花费；因交易数超过 Esplora 上限被截断，按规则降级为未知。手动设 `--max-tx` 也无法绕过 API 截断。 |
+| `bc1qq2mvrp4g3ugd424dw4xv53rgsf8szkrv853jrc` | BTC / P2WPKH | 🔴 HIGH | 高频复用地址，witness 中公钥可提取并经 hash160 校验，且有余额。 |
+| `bc1pge0tgdp5c9wmjlq3ge694fne4jterr773u9amv0m4jum2cxa255s3r7k2j` | BTC / P2TR | 🔴 HIGH | Taproot 输出含 tweaked x-only 公钥，收款即暴露，且有余额。 |
+| `0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045` | ETH / EOA（EIP-7702） | 🔴 HIGH | Vitalik 地址，签名公钥可恢复且校验通过；code 为 `0xef0100…` 委托标记，按 EOA 评估。 |
+| `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` | ETH / 合约（USDC） | 🟡 MEDIUM | 合约账户无 ECDSA 私钥，标记「不适用本模型」，保守中风险。 |
+
+复现命令：
+
+```bash
+python3 -m qrisk <地址> --max-tx 2 --json
+```
+
+---
+
+## 4. 缓存测试
+
+```bash
+python3 - <<'PY'
+from qrisk.btc import scan_btc
+from qrisk.cache import CACHE
+CACHE.clear()
+a = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+r1 = scan_btc(a, max_tx=2); s1 = CACHE.stats()
+r2 = scan_btc(a, max_tx=2); s2 = CACHE.stats()
+assert r1.risk == r2.risk
+assert s2["hits"] > s1["hits"], "第二次扫描应命中缓存"
+print("  [PASS] 缓存命中:", s2)
+PY
+```
+
+**预期**：第二次扫描 hits 增加，风险结果一致。CLI 另可用 `--no-cache` 禁用、`--cache-stats` 查看统计。
+
+---
+
+## 5. 容错测试
+
+- **超时 / 429 / 解析失败**：扫描器应返回 ⚪ UNKNOWN 报告（`evidence_incomplete=true`），而非进程崩溃。
+  可将 `--esplora`/`--rpc` 指向一个不可达地址验证：
+
+  ```bash
+  python3 -m qrisk 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa --esplora http://127.0.0.1:9 --json
+  # 预期：risk = UNKNOWN，进程正常退出（退出码 0）
+  ```
+
+- **无效地址**：退出码 2，stderr 输出「地址校验失败」。
+
+---
+
+## 6. 边界 case（建议后续提为 GitHub issue）
+
+> 以下为本基线已知但未覆盖的边界，按项目规范应逐条建 issue 跟踪。
+
+| # | 边界 case | 现状 | 类型 |
+| --- | --- | --- | --- |
+| 1 | Esplora 每地址仅返回约 25 笔交易，无法分页 | 用 `spent_txo_count` 全量字段兜底；交易抽样仍可能遗漏 | 数据源局限 |
+| 2 | ETH 链下签名（EIP-191/712）无法从链上枚举 | 仅支持 `--offchain-sig-hint` 人工声明 | 覆盖盲区 |
+| 3 | P2SH / P2WSH 嵌套脚本未完整解析 | 保守标中风险 | 判定精度 |
+| 4 | P2TR tweaked x-only 公钥与原始公钥的语义差异 | 报告中已加严谨说明，仍计入高风险 | 密码学严谨性 |
+| 5 | Bech32m / 未来 witness 版本（v2+） | 识别为 `unknown-witness-vN`，按 P2TR 路径处理 | 前瞻兼容 |
+| 6 | 公共 RPC 缓存节点可能返回滞后余额 | 报告注明「以全节点索引为准」 | 数据新鲜度 |
+| 7 | ETH 纯标准 JSON-RPC 无法按地址枚举交易历史 | 交易索引用 Blockchair；余额/code/签名恢复用 RPC | 架构约束 |
+
+---
+
+## 7. 覆盖率小结
+
+| 维度 | 覆盖情况 |
+| --- | --- |
+| 风险规则分支 | 13/13 |
+| 地址校验 | 4 合法 + 4 非法 |
+| 端到端地址 | BTC 3 类 + ETH 2 类 |
+| 缓存 / 容错 | 已覆盖 |
+| 输出格式 | 文本 / `--json` / `--md` 均可用 |
