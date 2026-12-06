@@ -19,6 +19,12 @@ Once a sufficiently large, fault-tolerant quantum computer exists, Shor's algori
 
 qrisk answers: does this address still hold funds? Is the public key already on-chain? In which transaction was it exposed?
 
+## Screenshots
+
+![BTC P2TR scan](figures/terminal_btc.png)
+
+![ETH EOA scan](figures/terminal_eth.png)
+
 ## Quick start
 
 ```bash
@@ -38,7 +44,11 @@ python3 -m qrisk <address> --json
 python3 -m qrisk <eth-address> --offchain-sig-hint
 ```
 
-Options: `--chain btc|eth`, `--rpc URL`, `--esplora URL`, `--timeout seconds`, `--max-tx N`, `--offchain-sig-hint`.
+Options: `--chain btc|eth`, `--rpc URL`, `--esplora URL`, `--timeout seconds`, `--max-tx N`, `--offchain-sig-hint`, `--no-cache`, `--cache-stats`.
+
+**Address validation**: ETH addresses are checked as `0x` + 40 hex digits; BTC addresses pass Base58Check checksum / Bech32 checksum verification. Unrecognized types are rejected upfront (exit code 2).
+
+**In-memory cache**: a process-local LRU + TTL cache (300 s / 512 entries by default) avoids repeated on-chain requests during batch scans. Use `--no-cache` to disable and `--cache-stats` to see hit rates. v0.2 will replace this with a SQLite/DuckDB persistent cache.
 
 ## Risk levels
 
@@ -79,9 +89,11 @@ The address stores a hash of the public key. Grover's algorithm gives a square-r
 | Chain | Source | Limitation |
 | --- | --- | --- |
 | BTC | Blockstream Esplora public API | Free tier caps returned transactions; batch scans may truncate evidence |
-| ETH | Blockchair + public RPC | Rate limits; cached nodes may return stale data |
+| ETH | Standard JSON-RPC for balance / code / signature recovery; Blockchair index for transaction enumeration | Rate limits; cached nodes may return stale data |
 
-All sources are public and read-only. The tool never stores private keys, constructs transactions, or broadcasts them. Results should be confirmed against a self-hosted full-node index.
+> **On "ETH uses standard RPC"**: Ethereum JSON-RPC has no method to *list all transactions sent by an address* (`eth_getTransactionByHash` only fetches by hash). Therefore qrisk uses Blockchair to obtain the transaction-hash list, while **public-key recovery and balance checks go entirely through standard RPC**. This is a protocol-level constraint, not an implementation choice; swapping in another index (Dune / self-hosted node) does not change the architecture.
+
+All sources are public and read-only. The tool never stores private keys, constructs transactions, or broadcasts them. Results should be confirmed against a self-hosted full-node index. Full test cases and expected outcomes are in [TESTS.md](TESTS.md).
 
 ## Disclaimer (red lines)
 

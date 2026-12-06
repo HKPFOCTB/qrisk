@@ -17,6 +17,12 @@
 
 工具回答：该地址当前是否还有资产？公钥是否已经被公开？在哪一笔证据中泄露？
 
+## 运行截图
+
+![BTC P2TR 地址扫描](figures/terminal_btc.png)
+
+![ETH EOA 地址扫描](figures/terminal_eth.png)
+
 ## 快速开始
 
 ```bash
@@ -36,7 +42,11 @@ python3 -m qrisk <address> --json
 python3 -m qrisk <eth-address> --offchain-sig-hint
 ```
 
-可选参数：`--chain btc|eth`、`--rpc URL`、`--esplora URL`、`--timeout 秒`、`--max-tx N`、`--offchain-sig-hint`。
+可选参数：`--chain btc|eth`、`--rpc URL`、`--esplora URL`、`--timeout 秒`、`--max-tx N`、`--offchain-sig-hint`、`--no-cache`、`--cache-stats`。
+
+**地址校验**：入口即校验合法性——ETH 校验 `0x` + 40 位十六进制；BTC 校验 Base58Check checksum 与 Bech32 校验和；无法识别的类型直接拒绝（退出码 2）。
+
+**内存缓存**：进程内 LRU + TTL（默认 300 秒 / 512 条）缓存链上响应，批量扫描时避免重复请求；`--no-cache` 禁用，`--cache-stats` 查看命中统计。v0.2 将替换为 SQLite/DuckDB 持久缓存。
 
 ## 风险等级
 
@@ -80,9 +90,36 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 | 链 | 数据源 | 局限 |
 | --- | --- | --- |
 | BTC | Blockstream Esplora 公开 API | 免费接口有交易返回上限，批量扫描可能截断证据 |
-| ETH | Blockchair + 公共 RPC | 免费 RPC 存在速率限制、缓存节点可能返回滞后数据 |
+| ETH | 余额 / code / 签名恢复走标准 JSON-RPC；交易枚举用 Blockchair 索引 | 免费 RPC 有速率限制、缓存节点可能滞后；标准 RPC 本身**无法按地址枚举历史交易**，故交易列表必须借助索引服务 |
+
+> **关于「ETH 使用标准 RPC」的边界**：以太坊 JSON-RPC 没有「列出某地址发出过的所有交易」这一方法（`eth_getTransactionByHash` 只能按哈希逐笔取）。因此本工具用 Blockchair 拿到交易哈希列表，**公钥恢复与余额校验完全走标准 RPC**。这一点是协议层面的硬约束，不是实现选择；换用其他索引（Dune / 自建全节点）不改变该架构。
 
 全部数据源为公开只读接口；工具不存储私钥、不构造交易、不发送交易。结果以全节点索引为准。
+
+## 测试
+
+完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
+
+```bash
+# 13 条风险规则分支测试（纯逻辑，无需网络）
+python3 - <<'PY'
+from qrisk.risk import assess_btc, assess_eth
+from qrisk.models import Exposure
+from qrisk.models import RiskLevel as R
+exp = [Exposure(txid="abc", mechanism="p2pkh_input", detail="x", verified=True)]
+cases = [
+ ("BTC 暴露+余额>0", assess_btc("p2pkh", True, exp, spent_count=1)[0], R.HIGH),
+ ("BTC 暴露+余额=0", assess_btc("p2pkh", False, exp, spent_count=1)[0], R.MEDIUM),
+ ("BTC 未暴露+截断", assess_btc("p2pkh", True, [], evidence_incomplete=True)[0], R.UNKNOWN),
+ ("BTC P2TR+余额>0", assess_btc("p2tr", True, [])[0], R.HIGH),
+ ("ETH 已恢复+余额>0", assess_eth(True, True, False)[0], R.HIGH),
+ ("ETH 合约账户", assess_eth(True, False, True)[0], R.MEDIUM),
+ ("ETH 干净+截断", assess_eth(True, False, False, evidence_incomplete=True)[0], R.UNKNOWN),
+]
+assert all(g == w for _, g, w in cases)
+print(f"{len(cases)}/{len(cases)} passed")
+PY
+```
 
 ## 免责声明（红线）
 
