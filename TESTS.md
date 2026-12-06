@@ -137,7 +137,26 @@ PY
 
 ---
 
-## 6. 边界 case（建议后续提为 GitHub issue）
+## 6. 批量扫描测试（v0.2）
+
+```bash
+cat > /tmp/batch.csv <<'EOF'
+address
+1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
+bc1pge0tgdp5c9wmjlq3ge694fne4jterr773u9amv0m4jum2cxa255s3r7k2j
+0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
+invalid_address_xyz
+EOF
+python3 scripts/batch_scan.py /tmp/batch.csv -o /tmp/batch_out.csv \
+  --workers 2 --delay 0.3 --max-tx 2
+```
+
+**预期**：输出 4 行（保持输入顺序），前三行风险与单地址扫描一致（UNKNOWN / HIGH / HIGH），
+第四行 `error` 非空且其他行为空；进度与缓存统计在 stderr，不在结果 CSV 中。
+
+---
+
+## 7. 边界 case（建议后续提为 GitHub issue）
 
 > 以下为本基线已知但未覆盖的边界，按项目规范应逐条建 issue 跟踪。
 
@@ -153,7 +172,7 @@ PY
 
 ---
 
-## 7. 覆盖率小结
+## 8. 覆盖率小结
 
 | 维度 | 覆盖情况 |
 | --- | --- |
@@ -161,4 +180,5 @@ PY
 | 地址校验 | 4 合法 + 4 非法 |
 | 端到端地址 | BTC 3 类 + ETH 2 类 |
 | 缓存 / 容错 | 已覆盖 |
-| 输出格式 | 文本 / `--json` / `--md` 均可用 |
+| 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
+| 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用 |

@@ -111,6 +111,25 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 
 全部数据源为公开只读接口；工具不存储私钥、不构造交易、不发送交易。结果以全节点索引为准。
 
+## 批量扫描（v0.2）
+
+`scripts/batch_scan.py` 复用单地址的判定逻辑，支持 CSV 批量扫描：
+
+```bash
+# 输入 CSV 需含 address / addr / 地址 列，或直接用第一列
+python3 scripts/batch_scan.py addresses.csv -o results.csv \
+  --workers 2 --delay 0.5 --max-tx 100
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--workers N` | 并发线程数（默认 2，建议 ≤ 3） |
+| `--delay 秒` | 请求最小间隔（默认 0.5），防止触发 429 |
+| `--max-tx N` | 每地址最多扫描交易数（默认 100） |
+| `--cache-ttl` / `--cache-size` | 共享缓存参数（跨地址复用） |
+
+输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
+
 ## 测试
 
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：

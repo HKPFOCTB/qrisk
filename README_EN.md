@@ -110,6 +110,25 @@ The address stores a hash of the public key. Grover's algorithm gives a square-r
 
 All sources are public and read-only. The tool never stores private keys, constructs transactions, or broadcasts them. Results should be confirmed against a self-hosted full-node index. Full test cases and expected outcomes are in [TESTS.md](TESTS.md).
 
+## Batch scanning (v0.2)
+
+`scripts/batch_scan.py` reuses the single-address scanning logic for CSV batch jobs:
+
+```bash
+# input CSV needs an address / addr column (or just use the first column)
+python3 scripts/batch_scan.py addresses.csv -o results.csv \
+  --workers 2 --delay 0.5 --max-tx 100
+```
+
+| Flag | Purpose |
+| --- | --- |
+| `--workers N` | Concurrent threads (default 2, keep ≤ 3) |
+| `--delay seconds` | Minimum request interval (default 0.5) to avoid 429s |
+| `--max-tx N` | Max transactions per address (default 100) |
+| `--cache-ttl` / `--cache-size` | Shared cache settings (reused across addresses) |
+
+Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
+
 ## Disclaimer (red lines)
 
 1. Academic & security research only; does not predict quantum timelines or imply imminent attacks.
