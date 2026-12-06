@@ -102,14 +102,6 @@ python3 scripts/aggregate.py
 
 Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPORT.md` / `REPORT_EN.md`. See [RESEARCH_PLAN.md](RESEARCH_PLAN.md) for methodology.
 
-## Support
-
-qrisk is free, MIT-licensed public-goods software. If it's useful to you:
-
-- ⭐ Star the repo and share the [bilingual announcement](ANNOUNCEMENT.md).
-- 🔀 Contribute: issues and PRs are welcome, especially for data-source coverage and false-positive cases.
-- 💚 **Sponsor**: if you want to support ongoing development, use GitHub's **Sponsor** button on the repo page (if enabled) or contact the maintainer via GitHub. Note: the author is finishing secondary school and is not yet legally able to receive funds — sponsorship and grant applications will open once of age. No wallet address is published here to avoid scams.
-
 ## Roadmap (v0.2)
 
 - CSV batch address scanning

@@ -100,10 +100,10 @@
 - Passport 分数仅作通用身份信号参考，不再是必经步骤；
 - 所有申请入口以各生态官网为准（EF ESP / Brink / Giveth / Octant / RetroPGF）。
 
-**路线 C — GitHub Sponsors（已在 README_EN.md 落地）**
-- 门槛最低：只需仓库存在，与年龄 / 轮次无关；
-- 但收入慢，靠受众积累；当前先写好 Sponsors 说明，不主动推广；
-- 成年后再启用收款；README 明确声明不公布钱包地址以防诈骗。
+**路线 C — GitHub Sponsors（暂不执行）**
+- 门槛最低：只需仓库存在，与年龄 / 轮次无关；但收入慢、依赖受众；
+- 决定：当前不在 README 添加 Sponsors 说明，也不公布任何收款地址；
+- 成年后如需启用，再单独评估。
 
 ---
 
