@@ -4,7 +4,11 @@
 - 带 TTL（默认 300 秒）与容量上限（默认 512 条），超出时淘汰最旧条目；
 - 只缓存成功的响应，错误/异常不入库；
 - 模块级共享实例 CACHE，供 btc / eth 扫描器默认使用；
-- 纯内存、不落盘，进程退出即失效——v0.2 的 SQLite/DuckDB 持久缓存会替换它。
+- 纯内存、不落盘，进程退出即失效；磁盘场景用 pcache.PersistentCache。
+
+统计口径（与 PersistentCache 一致）：
+- hits：命中；misses：未命中总数（含过期）；expired：其中因过期失效的次数；
+- evictions：因超出容量被 LRU 淘汰的条目数。
 
 本模块不接触私钥、不构造交易。
 """
@@ -29,6 +33,8 @@ class MemoryCache:
         self._lock = threading.Lock()
         self.hits = 0
         self.misses = 0
+        self.expired = 0
+        self.evictions = 0
 
     def get(self, key: str) -> Any | None:
         if not self.enabled:
@@ -43,6 +49,7 @@ class MemoryCache:
             if time.time() - ts > self.ttl:
                 del self._store[key]
                 self.misses += 1
+                self.expired += 1
                 debug(f"缓存过期: {key[:90]}")
                 return None
             self._store.move_to_end(key)
@@ -59,21 +66,27 @@ class MemoryCache:
             self._store.move_to_end(key)
             while len(self._store) > self.maxsize:
                 self._store.popitem(last=False)
+                self.evictions += 1
 
     def clear(self) -> None:
         with self._lock:
             self._store.clear()
             self.hits = 0
             self.misses = 0
+            self.expired = 0
+            self.evictions = 0
 
     def stats(self) -> dict:
         with self._lock:
             total = self.hits + self.misses
             return {
+                "backend": "memory",
                 "enabled": self.enabled,
                 "entries": len(self._store),
                 "hits": self.hits,
                 "misses": self.misses,
+                "expired": self.expired,
+                "evictions": self.evictions,
                 "hit_rate": f"{self.hits / total:.0%}" if total else "n/a",
             }
 

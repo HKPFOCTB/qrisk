@@ -62,7 +62,13 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 
 **地址校验**：入口即校验合法性——ETH 校验 `0x` + 40 位十六进制；BTC 校验 Base58Check checksum 与 Bech32 校验和；无法识别的类型直接拒绝（退出码 2）。
 
-**缓存**：默认使用进程内 LRU + TTL 缓存（300 秒 / 512 条，可用 `--cache-ttl` / `--cache-size` 调整）缓存链上响应。`--persist-cache` 切换为磁盘持久缓存，把相同语义的缓存落到 SQLite 文件，跨进程、跨多次运行复用结果；批量扫描与单地址扫描共享同一数据库。默认路径 `~/.cache/qrisk/qrisk-cache.sqlite3`，可用 `--cache-db` 指定。DuckDB 后端为可选项，需先 `pip install duckdb`，未安装时给出明确提示而非崩溃。`--no-cache` 禁用全部缓存，`--cache-stats` 查看命中统计（含后端与数据库路径）。缓存只存公开链上响应（JSON），不存任何私钥或本地状态。
+**缓存**：默认使用进程内 LRU + TTL 缓存（300 秒 / 512 条，可用 `--cache-ttl` / `--cache-size` 调整）缓存链上响应。`--persist-cache` 切换为磁盘持久缓存，把相同语义的缓存落到 SQLite 文件，跨进程、跨多次运行复用结果；批量扫描与单地址扫描共享同一数据库。默认路径 `~/.cache/qrisk/qrisk-cache.sqlite3`，可用 `--cache-db` 指定。
+
+**DuckDB 是可选依赖**：`--cache-backend duckdb` 需要先 `pip install duckdb`；**未安装时不会报错退出，而是在 stderr 警告并自动降级到 SQLite**，扫描继续（统计里 `downgraded: true`）。默认 `.duckdb` 路径也会同步切到 `.sqlite3`，避免混淆。
+
+**统计口径**：`--cache-stats` 打印统一字段——`backend`（`memory` 或 `persistent:sqlite/duckdb`）、`entries`、`hits`、`misses`（未命中总数，含过期）、`expired`（其中过期失效数）、`evictions`（LRU 淘汰数）、`hit_rate`。持久缓存另含 `db_path` 与 `downgraded`。`--no-cache` 禁用全部缓存。缓存只存公开链上响应（JSON），不存任何私钥或本地状态。
+
+**清理缓存**：`qrisk cache clear` 删除当前后端默认缓存文件；`qrisk cache clear --cache-db PATH` 删除指定文件；`qrisk cache clear --all` 删除 sqlite 与 duckdb 两个默认文件。该子命令只删本地缓存、不触发扫描。
 
 **依赖复现**：`requirements.txt` 用范围约束（适合快速安装）；需精确复现环境时用 `requirements-lock.txt`（27 个固定版本，含传递依赖），见文件内说明。
 
@@ -146,7 +152,7 @@ python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
 
 ```bash
-# 持久缓存单元测试（10 项：序列化 / TTL / LRU / 跨进程 / 后端降级）
+# 缓存单元测试（11 项：序列化 / TTL / LRU / 跨进程 / 统计 / 后端降级）
 python3 -m unittest discover -s tests -v
 
 # 13 条风险规则分支测试（纯逻辑，无需网络）

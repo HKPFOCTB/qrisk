@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from .btc import DEFAULT_ESPLORA, scan_btc
 from .cache import CACHE, MemoryCache
@@ -73,7 +74,70 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def build_cache_parser() -> argparse.ArgumentParser:
+    """qrisk cache <action> —— 缓存管理子命令（不触发任何扫描）。"""
+    parser = argparse.ArgumentParser(
+        prog="qrisk cache",
+        description="管理磁盘持久缓存（qrisk v0.2）",
+        epilog="仅删除本地缓存文件，不影响链上数据；不接触私钥、不构造交易。",
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+    clear = sub.add_parser("clear", help="清理持久缓存")
+    clear.add_argument(
+        "--cache-db", metavar="PATH", default="",
+        help="只删除指定缓存文件（默认删除当前后端的默认文件）",
+    )
+    clear.add_argument(
+        "--cache-backend", choices=["sqlite", "duckdb"], default="sqlite",
+        help="选择默认缓存文件路径对应的后端（默认 sqlite）",
+    )
+    clear.add_argument(
+        "--all", action="store_true",
+        help="删除所有默认缓存文件（sqlite + duckdb 各一个）",
+    )
+    return parser
+
+
+def handle_cache_command(argv: list[str]) -> int:
+    """处理 `qrisk cache ...`，返回退出码。"""
+    args = build_cache_parser().parse_args(argv)
+    from .log import error
+
+    if args.action == "clear":
+        if args.all:
+            paths = [
+                Path(default_db_path(b)).expanduser()
+                for b in ("sqlite", "duckdb")
+            ]
+        elif args.cache_db:
+            paths = [Path(args.cache_db).expanduser()]
+        else:
+            paths = [Path(default_db_path(args.cache_backend)).expanduser()]
+
+        removed = 0
+        for p in paths:
+            if not p.exists():
+                print(f"[cache clear] 不存在，跳过：{p}")
+                continue
+            try:
+                p.unlink()
+                removed += 1
+                print(f"[cache clear] 已删除：{p}")
+            except OSError as exc:
+                error(f"删除失败 {p}：{exc}")
+                return 2
+        print(f"[cache clear] 完成，删除 {removed} 个缓存文件。")
+        return 0
+
+    error(f"未知缓存操作：{args.action}")
+    return 2
+
+
 def main() -> int:
+    # 子命令分发：qrisk cache clear ... 不经过地址扫描
+    if len(sys.argv) > 1 and sys.argv[1] == "cache":
+        return handle_cache_command(sys.argv[2:])
+
     args = build_parser().parse_args()
     address = args.address.strip()
 

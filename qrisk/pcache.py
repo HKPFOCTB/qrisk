@@ -7,9 +7,13 @@
   JSON 响应，天然可序列化）；
 - 语义对齐 MemoryCache：TTL 过期失效、按.last_access 的 LRU 容量淘汰；
 - 默认 SQLite 后端（Python 标准库，零新增依赖），可选 DuckDB 后端
-  （需另行 pip install duckdb，未安装时给出明确提示）；
+  （需另行 pip install duckdb；未安装时警告并自动降级到 SQLite，不中断扫描）；
 - 线程安全：所有数据库访问由一把可重入锁串行化，连接以
   check_same_thread=False 打开，供批量扫描的线程池共享。
+
+统计口径（与 MemoryCache 一致）：
+- hits：命中；misses：未命中总数（含过期）；expired：其中因过期失效的次数；
+- evictions：因超出容量被 LRU 淘汰的条目数。
 
 本模块不接触私钥、不构造交易。
 """
@@ -22,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .log import debug
+from .log import debug, warn
 
 
 class PersistentCacheError(RuntimeError):
@@ -56,26 +60,41 @@ class PersistentCache:
         self.enabled = enabled
         self.hits = 0
         self.misses = 0
+        self.expired = 0
+        self.evictions = 0
         self._lock = threading.RLock()
+        self._downgraded = False
+
+        path = Path(db_path).expanduser()
+
+        # DuckDB 是可选依赖：未安装时警告并降级到 SQLite，不中断扫描。
+        if backend == "duckdb":
+            try:
+                import duckdb  # noqa: F401
+            except ImportError:
+                warn(
+                    "DuckDB 未安装（pip install duckdb），已自动降级到 SQLite 后端；扫描继续。"
+                )
+                backend = "sqlite"
+                self._downgraded = True
+                # 仅当用户沿用了默认 .duckdb 路径时，才同步切到 .sqlite3，
+                # 避免把 SQLite 数据库写进名为 .duckdb 的文件造成困惑。
+                if path.name == "qrisk-cache.duckdb":
+                    path = path.with_name("qrisk-cache.sqlite3")
+        self.backend = backend
 
         if not enabled:
-            self.db_path = str(db_path)
+            self.db_path = str(path)
             self._conn = None
             return
 
-        path = Path(db_path).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db_path = str(path)
 
         if backend == "sqlite":
             self._conn = sqlite3.connect(str(path), check_same_thread=False)
         else:
-            try:
-                import duckdb
-            except ImportError as exc:
-                raise PersistentCacheError(
-                    "DuckDB 后端需要额外安装：pip install duckdb（或改用默认 sqlite 后端）"
-                ) from exc
+            import duckdb
             self._conn = duckdb.connect(str(path))
 
         self._create_table()
@@ -116,6 +135,7 @@ class PersistentCache:
                 self._execute(f"DELETE FROM {self._TABLE} WHERE key = ?", (key,))
                 self._conn.commit()
                 self.misses += 1
+                self.expired += 1
                 debug(f"持久缓存过期: {key[:90]}")
                 return None
             self._execute(
@@ -150,6 +170,7 @@ class PersistentCache:
                 ).fetchall()
                 for (victim,) in victims:
                     self._execute(f"DELETE FROM {self._TABLE} WHERE key = ?", (victim,))
+                self.evictions += len(victims)
             self._conn.commit()
 
     def clear(self) -> None:
@@ -160,6 +181,8 @@ class PersistentCache:
             self._conn.commit()
             self.hits = 0
             self.misses = 0
+            self.expired = 0
+            self.evictions = 0
 
     def stats(self) -> dict:
         with self._lock:
@@ -170,10 +193,13 @@ class PersistentCache:
             return {
                 "backend": f"persistent:{self.backend}",
                 "db_path": self.db_path,
+                "downgraded": self._downgraded,
                 "enabled": self.enabled,
                 "entries": entries,
                 "hits": self.hits,
                 "misses": self.misses,
+                "expired": self.expired,
+                "evictions": self.evictions,
                 "hit_rate": f"{self.hits / total:.0%}" if total else "n/a",
             }
 

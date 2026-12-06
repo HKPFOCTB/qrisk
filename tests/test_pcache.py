@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from qrisk.cache import MemoryCache
-from qrisk.pcache import PersistentCache, PersistentCacheError
+from qrisk.pcache import PersistentCache, PersistentCacheError, default_db_path
 
 
 class PersistentCacheTests(unittest.TestCase):
@@ -45,6 +45,8 @@ class PersistentCacheTests(unittest.TestCase):
         self.assertEqual(s["entries"], 1)
         self.assertEqual(s["hits"], 1)
         self.assertEqual(s["misses"], 1)
+        self.assertEqual(s["expired"], 0)
+        self.assertEqual(s["evictions"], 0)
         self.assertEqual(s["hit_rate"], "50%")
         c.close()
 
@@ -54,6 +56,7 @@ class PersistentCacheTests(unittest.TestCase):
         self.assertEqual(c.get("k"), {"a": 1})
         time.sleep(1.1)
         self.assertIsNone(c.get("k"))
+        self.assertEqual(c.stats()["expired"], 1)
         c.close()
 
     def test_lru_eviction(self):
@@ -65,6 +68,7 @@ class PersistentCacheTests(unittest.TestCase):
         self.assertEqual(c.get("a"), 1)
         self.assertIsNone(c.get("b"))
         self.assertEqual(c.get("c"), 3)
+        self.assertEqual(c.stats()["evictions"], 1)
         c.close()
 
     def test_clear(self):
@@ -96,6 +100,17 @@ class PersistentCacheTests(unittest.TestCase):
             self.assertTrue(hasattr(PersistentCache, method), method)
             self.assertTrue(hasattr(MemoryCache, method), method)
 
+    def test_memorycache_stats_fields(self):
+        m = MemoryCache(ttl=1, maxsize=2)
+        self.assertEqual(m.stats()["backend"], "memory")
+        for k in ("hits", "misses", "expired", "evictions", "entries"):
+            self.assertIn(k, m.stats())
+        m.set("a", 1); m.set("b", 2); m.set("c", 3)  # 触发 1 次 LRU 淘汰
+        self.assertEqual(m.stats()["evictions"], 1)
+        time.sleep(1.1)
+        self.assertIsNone(m.get("c"))  # c 未被淘汰，触发过期
+        self.assertEqual(m.stats()["expired"], 1)
+
     def test_unknown_backend_rejected(self):
         with self.assertRaises(PersistentCacheError):
             PersistentCache(self.db, backend="redis")
@@ -104,12 +119,22 @@ class PersistentCacheTests(unittest.TestCase):
         try:
             import duckdb  # noqa: F401
         except ImportError:
-            with self.assertRaises(PersistentCacheError) as ctx:
-                PersistentCache(self.db, backend="duckdb")
-            self.assertIn("pip install duckdb", str(ctx.exception))
+            # 未安装 duckdb：应警告并降级到 sqlite，而不是抛异常中断
+            c = PersistentCache(self.db, backend="duckdb")
+            self.assertEqual(c.backend, "sqlite")
+            self.assertTrue(c.stats()["downgraded"])
+            c.set("k", {"v": 1})
+            self.assertEqual(c.get("k"), {"v": 1})
+            c.close()
+            # 沿用默认 .duckdb 路径时，应切到 .sqlite3
+            c = PersistentCache(default_db_path("duckdb"), backend="duckdb")
+            self.assertTrue(c.db_path.endswith("qrisk-cache.sqlite3"))
+            c.close()
         else:
             db = Path(self._tmp.name) / "cache.duckdb"
             c = PersistentCache(db, backend="duckdb", ttl=100)
+            self.assertEqual(c.backend, "duckdb")
+            self.assertFalse(c.stats()["downgraded"])
             c.set("k", {"v": [1, 2]})
             self.assertEqual(c.get("k"), {"v": [1, 2]})
             c.close()

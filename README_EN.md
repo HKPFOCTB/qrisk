@@ -64,7 +64,13 @@ Options:
 
 **Address validation**: ETH addresses are checked as `0x` + 40 hex digits; BTC addresses pass Base58Check checksum / Bech32 checksum verification. Unrecognized types are rejected upfront (exit code 2).
 
-**Cache**: by default a process-local LRU + TTL cache (300 s / 512 entries, tunable via `--cache-ttl` / `--cache-size`) avoids repeated on-chain requests. `--persist-cache` switches to an on-disk cache with identical LRU + TTL semantics backed by SQLite, reused across processes and runs; batch jobs and single-address scans share the same database. Default path `~/.cache/qrisk/qrisk-cache.sqlite3`, override with `--cache-db`. The DuckDB backend is optional — install it first with `pip install duckdb`; if missing, qrisk reports a clear message instead of crashing. `--no-cache` disables all caching; `--cache-stats` prints hit stats (backend and DB path included). The cache stores only public on-chain responses (JSON) — never private keys or local state.
+**Cache**: by default a process-local LRU + TTL cache (300 s / 512 entries, tunable via `--cache-ttl` / `--cache-size`) avoids repeated on-chain requests. `--persist-cache` switches to an on-disk cache with identical LRU + TTL semantics backed by SQLite, reused across processes and runs; batch jobs and single-address scans share the same database. Default path `~/.cache/qrisk/qrisk-cache.sqlite3`, override with `--cache-db`.
+
+**DuckDB is optional**: `--cache-backend duckdb` requires `pip install duckdb` first. **If it is not installed, qrisk does NOT abort** — it prints a warning to stderr and automatically falls back to SQLite, so the scan continues (`downgraded: true` in stats). The default `.duckdb` path is switched to `.sqlite3` too, to avoid confusion.
+
+**Stats semantics**: `--cache-stats` prints unified fields — `backend` (`memory` or `persistent:sqlite/duckdb`), `entries`, `hits`, `misses` (all misses, including expirations), `expired` (of which expired), `evictions` (LRU evictions), `hit_rate`. Persistent caches also report `db_path` and `downgraded`. `--no-cache` disables all caching. The cache stores only public on-chain responses (JSON) — never private keys or local state.
+
+**Clearing the cache**: `qrisk cache clear` deletes the current backend's default cache file; `qrisk cache clear --cache-db PATH` deletes a specific file; `qrisk cache clear --all` deletes both default files (sqlite and duckdb). This subcommand only removes local cache files and does not trigger a scan.
 
 **Reproducible deps**: `requirements.txt` uses version ranges (quick install); for an exact environment use `requirements-lock.txt` (27 pinned packages incl. transitive deps) — see the file header.
 
@@ -139,6 +145,15 @@ python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
 Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
+
+## Tests
+
+Full cases, expected risk results and edge cases are in [TESTS.md](TESTS.md):
+
+```bash
+# Cache unit tests (11: serialization / TTL / LRU / cross-process / stats / backend fallback)
+python3 -m unittest discover -s tests -v
+```
 
 ## Disclaimer (red lines)
 

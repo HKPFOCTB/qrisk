@@ -124,7 +124,7 @@ PY
 ### 4.1 持久缓存测试（v0.2，SQLite 默认）
 
 ```bash
-# 单元测试（10 项：往返序列化 / TTL / LRU / clear / 跨实例 / 禁用 / 后端降级等）
+# 单元测试（11 项：往返序列化 / TTL / LRU / clear / 跨实例 / 统计 / 禁用 / 后端降级等）
 python3 -m unittest discover -s tests -v
 
 # 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
@@ -139,7 +139,27 @@ diff <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-1.json'))['ri
      <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-2.json'))['risk'])")
 ```
 
-**预期**：10 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。DuckDB 后端未安装时应输出 `pip install duckdb` 提示且退出码 2，而非崩溃。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+**预期**：11 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+
+### 4.2 增强统计与降级 / 清理子命令（v0.2）
+
+```bash
+# 统计字段两种缓存一致：backend / entries / hits / misses / expired / evictions / hit_rate
+python3 -m qrisk <addr> --cache-stats --quiet --json >/dev/null 2>/tmp/st.err
+grep '缓存统计' /tmp/st.err   # backend=memory，含 expired/evictions
+
+# DuckDB 未安装：警告降级到 SQLite，扫描继续（退出码 0，risk 正常）
+python3 -m qrisk <addr> --persist-cache --cache-backend duckdb \
+  --cache-db /tmp/dg.sqlite3 --cache-stats --quiet --json >/tmp/dg.json 2>/tmp/dg.err
+grep -E 'WARN|downgraded' /tmp/dg.err
+python3 -c "import json;print(json.load(open('/tmp/dg.json'))['risk'])"  # 正常输出 HIGH/...
+
+# cache clear：删指定文件 / 全部默认文件，不触发扫描
+python3 -m qrisk cache clear --cache-db /tmp/dg.sqlite3
+python3 -m qrisk cache clear --all
+```
+
+**预期**：统计字典含 `expired`/`evictions`；DuckDB 缺失时 stderr 有 `[WARN]` 且 `downgraded: true`，退出码 0、报告正常；`cache clear` 删除文件并打印路径，不存在时跳过不报错。
 
 ---
 
@@ -200,6 +220,6 @@ python3 scripts/batch_scan.py /tmp/batch.csv -o /tmp/batch_out.csv \
 | 地址校验 | 4 合法 + 4 非法 |
 | 端到端地址 | BTC 3 类 + ETH 2 类 |
 | 缓存 / 容错 | 内存缓存已覆盖 |
-| 持久缓存 | 10 项单测 + 跨进程命中烟测 + DuckDB 降级 |
+| 持久缓存 | 11 项单测 + 跨进程命中烟测 + DuckDB 降级 + cache clear |
 | 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
 | 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用 |
