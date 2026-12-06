@@ -6,8 +6,9 @@ import json
 import sys
 
 from .btc import DEFAULT_ESPLORA, scan_btc
-from .cache import CACHE
+from .cache import CACHE, MemoryCache
 from .eth import DEFAULT_RPC, scan_eth
+from .log import set_level
 from .models import ScanResult
 from .report import DISCLAIMER, render_markdown, render_terminal
 from .utils import validate_eth_address
@@ -51,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-cache", action="store_true", help="禁用内存缓存（每次都重新请求）")
     parser.add_argument("--cache-stats", action="store_true", help="输出缓存命中统计到 stderr")
+    parser.add_argument("--cache-ttl", type=int, default=300, help="缓存 TTL 秒数（默认 300）")
+    parser.add_argument("--cache-size", type=int, default=512, help="缓存最大条目数（默认 512）")
+    log_group = parser.add_mutually_exclusive_group()
+    log_group.add_argument("--verbose", action="store_true", help="输出调试信息（请求/缓存命中）到 stderr")
+    log_group.add_argument("--quiet", action="store_true", help="静默模式：仅输出报告结果与错误")
     return parser
 
 
@@ -58,8 +64,14 @@ def main() -> int:
     args = build_parser().parse_args()
     address = args.address.strip()
 
-    if args.no_cache:
-        CACHE.enabled = False
+    set_level("verbose" if args.verbose else ("quiet" if args.quiet else "normal"))
+
+    # v0.1.x：缓存参数可配置。默认 300/512 与 v0.1.0 行为一致。
+    cache = MemoryCache(
+        ttl=args.cache_ttl,
+        maxsize=args.cache_size,
+        enabled=not args.no_cache,
+    )
 
     # 入口即校验地址合法性，非法输入直接友好报错（退出码 2）
     from .utils import address_script
@@ -76,14 +88,15 @@ def main() -> int:
             if chain == "btc":
                 address_script(address)
     except ValueError as exc:
-        print(f"地址校验失败：{exc}", file=sys.stderr)
+        from .log import error
+        error(f"地址校验失败：{exc}")
         return 2
 
     try:
         if chain == "btc":
             result: ScanResult = scan_btc(
                 address, esplora=args.esplora, timeout=args.timeout,
-                max_tx=args.max_tx, cache=CACHE,
+                max_tx=args.max_tx, cache=cache,
             )
         else:
             result = scan_eth(
@@ -92,14 +105,15 @@ def main() -> int:
                 timeout=args.timeout,
                 max_tx=min(args.max_tx, 100),
                 offchain_sig_hint=args.offchain_sig_hint,
-                cache=CACHE,
+                cache=cache,
             )
     except Exception as exc:
-        print(f"扫描失败：{exc}", file=sys.stderr)
+        from .log import error
+        error(f"扫描失败：{exc}")
         return 2
 
     if args.cache_stats:
-        print(f"[缓存统计] {CACHE.stats()}", file=sys.stderr)
+        print(f"[缓存统计] {cache.stats()}", file=sys.stderr)
 
     if args.json:
         print(

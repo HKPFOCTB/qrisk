@@ -1,0 +1,46 @@
+# qrisk v0.1.x — 锁定依赖版本（可复现环境）
+#
+# 用途：需要与环境无关的精确复现时，用本文件替代 requirements.txt：
+#     pip install -r requirements-lock.txt
+#
+# 来源：在 v0.1.0 验证环境（Python 3.11）上递归解析依赖闭包生成，
+#       包含 requirements.txt 中 5 个直接依赖及其全部传递依赖。
+# 适用范围：Python 3.10+ / 3.11；其他版本请以实际解析结果为准。
+#
+# 重新生成（在已验证的环境里执行）：
+#     python3 -c "import importlib.metadata as m; ..."  # 见 TESTS.md
+# 或直接冻结当前环境并筛选：
+#     pip freeze | grep -E '^(requests|eth-|rlp|...)' > requirements-lock.txt
+#
+# 注意：若仅追求「能跑」而非精确复现，继续用 requirements.txt 的范围约束即可。
+
+annotated-types==0.8.0
+bitarray==3.12.5
+certifi==2026.10.23
+charset-normalizer==3.5.2
+ckzg==2.1.8
+cytoolz==1.2.0
+eth-abi==6.0.0
+eth-account==0.14.0
+eth-hash==0.8.0
+eth-keyfile==0.10.0
+eth-keys==0.8.0
+eth-rlp==3.0.0
+eth-typing==6.0.0
+eth-utils==6.0.0
+hexbytes==2.0.0
+idna==3.20
+parsimonious==0.10.0
+py-ecc==8.0.0
+# pycryptodome 不在此锁定：它是 eth-hash 的可选 extra，且 eth-keyfile 要求 <4。
+# 固定为环境中的 4.3.0 会与 eth-keyfile 冲突，交由 pip 按 <4 约束解析（实测得 3.24.1）。
+# qrisk 代码路径不直接依赖它（只用于 keystore 加密，本工具不涉及）。
+pydantic==2.14.2
+pydantic-core==2.50.2
+regex==2026.9.29
+requests==2.34.2
+rlp==5.0.0
+toolz==1.2.0
+typing-extensions==4.16.0
+typing-inspection==0.4.4
+urllib3==2.8.0

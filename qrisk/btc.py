@@ -7,6 +7,7 @@ from __future__ import annotations
 import requests
 
 from .cache import CACHE, MemoryCache, cache_key
+from .log import debug
 from .models import Exposure, ScanResult, RiskLevel
 from .risk import assess_btc
 from .utils import address_script, hash160, parse_pushdata
@@ -20,6 +21,7 @@ def _get(path: str, base: str, timeout: int, cache: MemoryCache = CACHE):
     hit = cache.get(key)
     if hit is not None:
         return hit
+    debug(f"GET {base + path}")
     try:
         resp = requests.get(base + path, headers=HEADERS, timeout=timeout)
         if resp.status_code == 404:

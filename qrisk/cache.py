@@ -15,6 +15,8 @@ import time
 from collections import OrderedDict
 from typing import Any
 
+from .log import debug
+
 
 class MemoryCache:
     """线程安全的 LRU + TTL 内存缓存。"""
@@ -35,20 +37,24 @@ class MemoryCache:
             item = self._store.get(key)
             if item is None:
                 self.misses += 1
+                debug(f"缓存未命中: {key[:90]}")
                 return None
             ts, value = item
             if time.time() - ts > self.ttl:
                 del self._store[key]
                 self.misses += 1
+                debug(f"缓存过期: {key[:90]}")
                 return None
             self._store.move_to_end(key)
             self.hits += 1
+            debug(f"缓存命中: {key[:90]}")
             return value
 
     def set(self, key: str, value: Any) -> None:
         if not self.enabled:
             return
         with self._lock:
+            debug(f"缓存写入: {key[:90]}")
             self._store[key] = (time.time(), value)
             self._store.move_to_end(key)
             while len(self._store) > self.maxsize:

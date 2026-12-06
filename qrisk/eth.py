@@ -11,6 +11,7 @@ from eth_keys import keys
 from eth_utils import keccak
 
 from .cache import CACHE, MemoryCache, cache_key
+from .log import debug
 from .models import Exposure, ScanResult, RiskLevel
 from .risk import assess_eth
 from .utils import validate_eth_address
@@ -31,6 +32,7 @@ def _rpc(
     hit = cache.get(key)
     if hit is not None:
         return hit
+    debug(f"RPC {method} -> {url}")
     resp = requests.post(
         url,
         json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
@@ -125,6 +127,7 @@ def scan_eth(
     if bc_hit is not None:
         rows = bc_hit
     else:
+        debug(f"GET {blockchair} q={bc_params['q']}")
         try:
             resp = requests.get(
                 blockchair, params=bc_params, headers=HEADERS, timeout=timeout
