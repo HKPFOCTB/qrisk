@@ -44,11 +44,26 @@ python3 -m qrisk <address> --json
 python3 -m qrisk <eth-address> --offchain-sig-hint
 ```
 
-Options: `--chain btc|eth`, `--rpc URL`, `--esplora URL`, `--timeout seconds`, `--max-tx N`, `--offchain-sig-hint`, `--no-cache`, `--cache-stats`.
+Options:
+
+| Flag | Purpose |
+| --- | --- |
+| `--chain btc\|eth` | Force chain type (default: auto-detect) |
+| `--rpc URL` / `--esplora URL` | Custom data-source endpoints |
+| `--timeout seconds` | Per-request timeout (default 25) |
+| `--max-tx N` | Max transactions to scan (default 300) |
+| `--offchain-sig-hint` | ETH: declare a known off-chain message signature → medium-risk hint |
+| `--no-cache` | Disable the in-memory cache |
+| `--cache-ttl N` | Cache TTL in seconds (default 300) |
+| `--cache-size N` | Max cache entries (default 512) |
+| `--cache-stats` | Print cache hit stats to stderr |
+| `--verbose` / `--quiet` | Debug logging / silent mode (mutually exclusive; logs go to stderr, never polluting the report) |
 
 **Address validation**: ETH addresses are checked as `0x` + 40 hex digits; BTC addresses pass Base58Check checksum / Bech32 checksum verification. Unrecognized types are rejected upfront (exit code 2).
 
-**In-memory cache**: a process-local LRU + TTL cache (300 s / 512 entries by default) avoids repeated on-chain requests during batch scans. Use `--no-cache` to disable and `--cache-stats` to see hit rates. v0.2 will replace this with a SQLite/DuckDB persistent cache.
+**In-memory cache**: a process-local LRU + TTL cache (300 s / 512 entries by default, tunable via `--cache-ttl` / `--cache-size`) avoids repeated on-chain requests during batch scans. Use `--no-cache` to disable and `--cache-stats` to see hit rates. v0.2 will replace this with a SQLite/DuckDB persistent cache.
+
+**Reproducible deps**: `requirements.txt` uses version ranges (quick install); for an exact environment use `requirements-lock.txt` (27 pinned packages incl. transitive deps) — see the file header.
 
 ## Risk levels
 

@@ -42,11 +42,26 @@ python3 -m qrisk <address> --json
 python3 -m qrisk <eth-address> --offchain-sig-hint
 ```
 
-可选参数：`--chain btc|eth`、`--rpc URL`、`--esplora URL`、`--timeout 秒`、`--max-tx N`、`--offchain-sig-hint`、`--no-cache`、`--cache-stats`。
+可选参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--chain btc\|eth` | 指定链类型（默认自动识别） |
+| `--rpc URL` / `--esplora URL` | 自定义数据源端点 |
+| `--timeout 秒` | 单次请求超时（默认 25） |
+| `--max-tx N` | 最多扫描交易数（默认 300） |
+| `--offchain-sig-hint` | ETH：声明曾签名链下消息，按中风险线索评估 |
+| `--no-cache` | 禁用内存缓存 |
+| `--cache-ttl N` | 缓存 TTL 秒数（默认 300） |
+| `--cache-size N` | 缓存最大条目数（默认 512） |
+| `--cache-stats` | 输出缓存命中统计到 stderr |
+| `--verbose` / `--quiet` | 调试日志 / 静默模式（互斥；日志走 stderr，不污染报告） |
 
 **地址校验**：入口即校验合法性——ETH 校验 `0x` + 40 位十六进制；BTC 校验 Base58Check checksum 与 Bech32 校验和；无法识别的类型直接拒绝（退出码 2）。
 
-**内存缓存**：进程内 LRU + TTL（默认 300 秒 / 512 条）缓存链上响应，批量扫描时避免重复请求；`--no-cache` 禁用，`--cache-stats` 查看命中统计。v0.2 将替换为 SQLite/DuckDB 持久缓存。
+**内存缓存**：进程内 LRU + TTL（默认 300 秒 / 512 条，可用 `--cache-ttl` / `--cache-size` 调整）缓存链上响应，批量扫描时避免重复请求；`--no-cache` 禁用，`--cache-stats` 查看命中统计。v0.2 将替换为 SQLite/DuckDB 持久缓存。
+
+**依赖复现**：`requirements.txt` 用范围约束（适合快速安装）；需精确复现环境时用 `requirements-lock.txt`（27 个固定版本，含传递依赖），见文件内说明。
 
 ## 风险等级
 

@@ -50,6 +50,12 @@ python3 - <<'PY'
 from qrisk.utils import validate_eth_address, address_script
 from qrisk.cli import detect_chain
 
+def full_check(addr):
+    """与 CLI 入口等价：先识别链类型，再做该链的完整性校验。"""
+    chain = detect_chain(addr)  # 前缀识别
+    (validate_eth_address if chain == "eth" else address_script)(addr)  # 完整校验
+    return chain
+
 valid = [
     ("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "eth"),
     ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "btc"),
@@ -57,14 +63,14 @@ valid = [
     ("bc1pge0tgdp5c9wmjlq3ge694fne4jterr773u9amv0m4jum2cxa255s3r7k2j", "btc"),
 ]
 for addr, want in valid:
-    got = detect_chain(addr)
+    got = full_check(addr)
     assert got == want, (addr, got, want)
     print(f"  [PASS] {addr[:20]}... -> {got}")
 
 invalid = ["0xZZZZ", "0x123", "hello123", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNaX"]
 for addr in invalid:
     try:
-        detect_chain(addr)
+        full_check(addr)
     except ValueError:
         print(f"  [PASS] 拒绝非法地址 {addr[:20]}...")
     else:
