@@ -27,6 +27,7 @@ from .cache import MemoryCache
 from .log import debug, error as log_error
 from .report import result_payload
 from .scan import InvalidAddressError, resolve_chain, scan_address
+from .sources import DataSourceUnavailableError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -87,8 +88,13 @@ def create_app(
     timeout: int = 25,
     max_tx: int = 300,
     cache: Optional[MemoryCache] = None,
+    pool=None,
 ) -> FastAPI:
-    """构建 FastAPI 应用（便于测试直接注入参数）。"""
+    """构建 FastAPI 应用（便于测试直接注入参数）。
+
+    `pool` 为可选的多源端点池；不传时完全沿用 v0.2 单源路径。
+    Web 仍只使用进程内内存缓存，不落盘。
+    """
     app = FastAPI(
         title="qrisk local demo",
         description="本地演示用途，不对外提供公开 API",
@@ -103,6 +109,7 @@ def create_app(
     app.state.gate = _Gate(min_interval)
     app.state.timeout = timeout
     app.state.max_tx = max_tx
+    app.state.pool = pool
     app.state.total_timeout = max(_MIN_TOTAL_TIMEOUT, timeout * 3)
 
     if not STATIC_DIR.is_dir():
@@ -155,8 +162,17 @@ def create_app(
                     timeout=app.state.timeout,
                     max_tx=app.state.max_tx,
                     cache=app.state.cache,
+                    pool=app.state.pool,
                 ),
                 timeout=app.state.total_timeout,
+            )
+        except DataSourceUnavailableError as exc:
+            log_error(f"web 数据源不可用：{exc}")
+            return _error(
+                502,
+                "scan_failed",
+                "扫描失败：上游数据源全部不可用",
+                "请检查配置中的端点，或稍后重试（前端不返回异常细节）",
             )
         except (InvalidAddressError, ValueError) as exc:
             return _error(
@@ -202,6 +218,7 @@ def serve(
     min_interval: float = 1.0,
     timeout: int = 25,
     max_tx: int = 300,
+    pool=None,
 ) -> int:
     """启动本地服务。host 固定 127.0.0.1，不提供修改入口。"""
     import uvicorn
@@ -210,7 +227,7 @@ def serve(
         print(f"[web] 找不到页面文件：{STATIC_DIR / 'index.html'}", flush=True)
         return 2
 
-    app = create_app(min_interval=min_interval, timeout=timeout, max_tx=max_tx)
+    app = create_app(min_interval=min_interval, timeout=timeout, max_tx=max_tx, pool=pool)
 
     print("", flush=True)
     print("  qrisk web — 本地演示（Local Demo）", flush=True)

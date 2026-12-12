@@ -10,11 +10,16 @@
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .btc import DEFAULT_ESPLORA, scan_btc
 from .cache import CACHE, MemoryCache
-from .eth import DEFAULT_RPC, scan_eth
-from .models import ScanResult
+from .eth import DEFAULT_BLOCKCHAIR, DEFAULT_RPC, scan_eth
+from .models import RiskLevel, ScanResult
 from .utils import address_script, validate_eth_address
+
+if TYPE_CHECKING:
+    from .sources import EndpointPool
 
 
 class InvalidAddressError(ValueError):
@@ -68,14 +73,23 @@ def scan_address(
     max_tx: int = 300,
     offchain_sig_hint: bool = False,
     cache: MemoryCache | None = None,
+    pool: EndpointPool | None = None,
 ) -> ScanResult:
     """校验地址并扫描，返回 ScanResult。
 
     ETH 的交易上限会被压到 100（与 CLI 行为一致，避免公共 RPC 限流）。
+    `pool` 为 None 或 `pool.enabled=False` 时完全沿用 v0.2 单源路径。
     """
     resolved = resolve_chain(address, chain)
     cache = cache or CACHE
     address = address.strip()
+
+    if pool is not None and pool.enabled:
+        return _scan_with_pool(
+            address, resolved,
+            timeout=timeout, max_tx=max_tx,
+            offchain_sig_hint=offchain_sig_hint, cache=cache, pool=pool,
+        )
 
     if resolved == "btc":
         return scan_btc(
@@ -93,3 +107,69 @@ def scan_address(
         offchain_sig_hint=offchain_sig_hint,
         cache=cache,
     )
+
+
+def _scan_with_pool(
+    address: str,
+    chain: str,
+    *,
+    timeout: int,
+    max_tx: int,
+    offchain_sig_hint: bool,
+    cache: MemoryCache,
+    pool: EndpointPool,
+) -> ScanResult:
+    """多源模式：探测 → 按打分选端点 → 失败熔断切备选 → 交叉比对关键事实。
+
+    绝不因「所有源都挂了」而返回 UNKNOWN 报告：那种情况抛
+    DataSourceUnavailableError，由上层转成明确错误。
+    """
+    from .sources import DataSourceUnavailableError, cross_check
+
+    kind = "esplora" if chain == "btc" else "evm_rpc"
+    pool.probe_all(timeout)
+    tried: list[str] = []
+    result: ScanResult | None = None
+    used_url = ""
+
+    for src in pool.candidates(kind):
+        try:
+            if chain == "btc":
+                candidate = scan_btc(
+                    address, esplora=src.url, timeout=timeout, max_tx=max_tx, cache=cache,
+                )
+            else:
+                bc = pool.select("blockchair")
+                candidate = scan_eth(
+                    address,
+                    rpc=src.url,
+                    blockchair=bc.url if bc else DEFAULT_BLOCKCHAIR,
+                    timeout=timeout,
+                    max_tx=min(max_tx, 100),
+                    offchain_sig_hint=offchain_sig_hint,
+                    cache=cache,
+                )
+        except Exception as exc:
+            tried.append(f"{src.name}: {type(exc).__name__}")
+            pool.mark_failure(src, str(exc))
+            continue
+        # UNKNOWN + 证据不完整视为「该数据源没给出可用事实」，切下一个
+        if candidate.risk == RiskLevel.UNKNOWN and candidate.evidence_incomplete:
+            tried.append(f"{src.name}: 返回 UNKNOWN/证据不完整")
+            pool.mark_failure(src, "返回 UNKNOWN/证据不完整")
+            continue
+        pool.mark_success(src)
+        result, used_url = candidate, src.url
+        break
+
+    if result is None:
+        raise DataSourceUnavailableError(
+            f"所有 {kind} 数据源不可用（已尝试 {len(tried)} 个："
+            + "；".join(tried) + "）；不输出风险结论，请检查端点或稍后重试。"
+        )
+
+    result.source_disagreements = cross_check(
+        result, pool, address, chain,
+        timeout=timeout, cache=cache, exclude_url=used_url,
+    )
+    return result

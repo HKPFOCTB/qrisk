@@ -13,6 +13,7 @@ from .models import ScanResult
 from .pcache import PersistentCache, default_db_path
 from .report import render_markdown, render_terminal, result_payload
 from .scan import InvalidAddressError, detect_chain, resolve_chain, scan_address
+from .sources import DataSourceUnavailableError, EndpointPool
 
 __all__ = [
     "main",
@@ -187,8 +188,8 @@ def build_web_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--port", type=int, default=8000, help="本地端口（默认 8000）")
     parser.add_argument(
-        "--min-interval", type=float, default=1.0,
-        help="两次扫描的最小间隔秒数（默认 1.0，仅防误刷，非生产级限流）",
+        "--min-interval", type=float, default=None,
+        help="两次扫描的最小间隔秒数（默认取配置 web.min_interval = 1.0，仅防误刷）",
     )
     parser.add_argument("--timeout", type=int, default=25, help="单次上游请求超时（秒，默认 25）")
     parser.add_argument("--max-tx", type=int, default=300, help="最多扫描的交易数（默认 300）")
@@ -201,7 +202,17 @@ def handle_web_command(argv: list[str]) -> int:
     if not 1 <= args.port <= 65535:
         print(f"[web] 端口超出范围：{args.port}（应在 1-65535）", file=sys.stderr)
         return 2
-    if args.min_interval < 0:
+    try:
+        cfg = load_config()
+    except ConfigError as exc:
+        print(f"[web] 配置加载失败：{exc}", file=sys.stderr)
+        return 2
+    # Web 限流是配置里的单独开关：关闭等价于取消最小间隔（单飞互斥仍保留）
+    min_interval = (
+        args.min_interval if args.min_interval is not None
+        else (cfg.web_min_interval if cfg.web_rate_limit_enabled else 0.0)
+    )
+    if min_interval < 0:
         print("[web] --min-interval 不能为负数", file=sys.stderr)
         return 2
 
@@ -215,11 +226,17 @@ def handle_web_command(argv: list[str]) -> int:
         )
         return 2
 
+    pool = None
+    if cfg.multi_source_enabled:
+        from .cache import MemoryCache
+        pool = EndpointPool(cfg, cache=MemoryCache())
+
     return serve(
         port=args.port,
-        min_interval=args.min_interval,
+        min_interval=min_interval,
         timeout=args.timeout,
         max_tx=args.max_tx,
+        pool=pool,
     )
 
 
@@ -280,6 +297,9 @@ def main() -> int:
         error(f"地址校验失败：{exc}")
         return 2
 
+    # v0.3 任务 35：多源为显式开关，关闭时 pool=None，扫描路径与 v0.2 一致
+    pool = EndpointPool(cfg, cache=cache) if cfg.multi_source_enabled else None
+
     try:
         result: ScanResult = scan_address(
             address,
@@ -290,7 +310,12 @@ def main() -> int:
             max_tx=args.max_tx,
             offchain_sig_hint=args.offchain_sig_hint,
             cache=cache,
+            pool=pool,
         )
+    except DataSourceUnavailableError as exc:
+        from .log import error
+        error(f"数据源不可用：{exc}")
+        return 2
     except Exception as exc:
         from .log import error
         error(f"扫描失败：{exc}")

@@ -76,6 +76,8 @@ class ScanResult:
     evidence_incomplete: bool = False  # 数据源截断，证据不完整
     offchain_sig_hint: bool = False    # ETH：链下消息签名线索
     spent_count: int = 0               # BTC：全量统计中已花费的 UTXO 数（置信度推断用）
+    # v0.3 任务 35：多源交叉比对发现的关键事实分歧（纯解释性，不参与风险判定）
+    source_disagreements: list[str] = field(default_factory=list)
     scanned_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
     )

@@ -149,8 +149,18 @@ def assess(result: ScanResult) -> ConfidenceAssessment:
             uncertainty.append("链下签名无法从链上枚举，存在覆盖盲区。")
     uncertainty.append("公共节点数据可能滞后，最终结果应以自建全节点索引为准。")
 
+    # v0.3 任务 35：多源分歧只作为解释性备注进入 confidence_note，
+    # 不参与 _decide_level，也不改变风险等级。
+    disagreements = list(getattr(result, "source_disagreements", []) or [])
+    uncertainty.extend(disagreements)
+
     level = _decide_level(result, verified, atype)
     summary = _summary(result, level)
+    if disagreements:
+        summary += (
+            " ⚠ 多源交叉比对发现关键事实不一致（" + "；".join(disagreements) + "）；"
+            "已保留主源判定、不覆盖风险等级，建议以自建全节点索引复核。"
+        )
     return ConfidenceAssessment(
         level=level, summary=summary, factors=factors, uncertainty_sources=uncertainty
     )
