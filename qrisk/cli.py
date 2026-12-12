@@ -248,6 +248,9 @@ def main() -> int:
         return handle_web_command(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "config":
         return handle_config_command(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "batch":
+        from .batch import main as batch_main
+        return batch_main(sys.argv[2:])
 
     args = build_parser().parse_args()
     address = args.address.strip()
