@@ -32,14 +32,16 @@ from .eth import scan_eth
 from .log import warn
 from .migration import recommendations
 from .pcache import PersistentCache, default_db_path
+from .ruleset import RULESET_VERSION
 from .scan import detect_chain, scan_address
 from .sources import EndpointPool
 
+# 任务 37：ruleset_version 追加在末尾，原有 16 列的列名与顺序保持不变
 FIELDS = [
     "address", "chain", "address_type", "risk", "risk_label", "has_balance",
     "balance_desc", "tx_scanned", "evidence_incomplete", "exposure_count",
     "exposure_txids", "notes", "confidence", "confidence_note",
-    "migration_tips", "error",
+    "migration_tips", "error", "ruleset_version",
 ]
 
 STATE_VERSION = 1
@@ -85,7 +87,7 @@ def scan_one(
         "risk_label": "", "has_balance": "", "balance_desc": "", "tx_scanned": "",
         "evidence_incomplete": "", "exposure_count": "", "exposure_txids": "",
         "notes": "", "confidence": "", "confidence_note": "",
-        "migration_tips": "", "error": "",
+        "migration_tips": "", "error": "", "ruleset_version": RULESET_VERSION,
     }
     try:
         chain = detect_chain(address)
@@ -228,6 +230,7 @@ def summarize(rows: list[dict]) -> dict:
         "exposure_rate": (
             f"{risk['HIGH'] / succeeded:.1%}" if succeeded else "n/a"
         ),
+        "ruleset_version": RULESET_VERSION,
         "note": "仅本批次样本统计，不代表全网暴露率；结果以自建全节点索引为准。",
     }
 
@@ -244,6 +247,7 @@ def render_summary_md(summary: dict) -> str:
         f"| 成功扫描 | {summary['succeeded']} |",
         f"| 失败 | {summary['errors']} |",
         f"| 证据不完整 | {summary['evidence_incomplete']} |",
+        f"| 规则版本 | `{summary['ruleset_version']}`（见 ruleset-changes.md） |",
         f"| 高风险占比（分母=成功扫描） | {summary['exposure_rate']} |",
         "",
         "## 风险等级分布",

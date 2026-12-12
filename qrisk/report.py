@@ -7,6 +7,7 @@ from __future__ import annotations
 from .confidence import ConfidenceAssessment, assess as assess_confidence
 from .migration import MigrationTip, recommendations
 from .models import ScanResult
+from .ruleset import RULESET_VERSION
 
 DISCLAIMER = """## 免责声明（红线）
 
@@ -39,6 +40,7 @@ def result_payload(result: ScanResult) -> dict:
         "notes": result.notes,
         "confidence": assess_confidence(result).as_dict(),
         "migration_tips": [t.as_dict() for t in recommendations(result)],
+        "ruleset_version": RULESET_VERSION,
         "disclaimer": DISCLAIMER,
     }
 
@@ -62,6 +64,7 @@ def render_terminal(result: ScanResult) -> str:
         f"  当前余额   : {result.balance_desc}",
         f"  扫描交易数 : {result.tx_scanned}",
         f"  暴露证据数 : {len(result.exposures)}",
+        f"  规则版本   : {RULESET_VERSION}",
         "",
     ]
     if result.exposures:
@@ -118,6 +121,7 @@ def render_markdown(result: ScanResult) -> str:
         f"| 扫描交易数 | {result.tx_scanned} |",
         f"| 证据完整性 | {incomplete} |",
         f"| 链下签名线索 | {'是' if result.offchain_sig_hint else '否 / 未提供'} |",
+        f"| 规则版本 | `{RULESET_VERSION}`（见 ruleset-changes.md） |",
         "",
         "> **重要**：评级描述的是**暴露面**，不是被攻击概率。历史暴露过公钥但当前无资产，不标记为高风险。",
         "",

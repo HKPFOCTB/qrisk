@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from qrisk.batch import FIELDS, main, read_addresses, render_summary_md, summarize
+from qrisk.ruleset import RULESET_VERSION
 
 V0_2_FIELDS = [
     "address", "chain", "address_type", "risk", "risk_label", "has_balance",
@@ -35,12 +36,14 @@ def _row(addr, risk="LOW", conf="high", chain="BTC", error=""):
         "tx_scanned": 1, "evidence_incomplete": False, "exposure_count": 0,
         "exposure_txids": "", "notes": "", "confidence": conf,
         "confidence_note": "", "migration_tips": "", "error": error,
+        "ruleset_version": RULESET_VERSION,
     }
 
 
 class BatchCompatTest(unittest.TestCase):
     def test_csv_fields_unchanged_from_v0_2(self):
-        self.assertEqual(FIELDS, V0_2_FIELDS)
+        # 任务 37 只在末尾追加 ruleset_version，原有 16 列保持不变
+        self.assertEqual(FIELDS, V0_2_FIELDS + ["ruleset_version"])
 
     def test_read_addresses_column_detection(self):
         with tempfile.TemporaryDirectory() as d:
@@ -111,7 +114,7 @@ class BatchRunTest(unittest.TestCase):
             self.assertEqual(sorted(calls), sorted(ADDRS[1:]))
             with out.open(newline="", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
-                self.assertEqual(reader.fieldnames, V0_2_FIELDS)
+                self.assertEqual(reader.fieldnames, V0_2_FIELDS + ["ruleset_version"])
                 self.assertEqual(len(list(reader)), 2)
             saved = json.loads(state.read_text(encoding="utf-8"))
             self.assertEqual(len(saved["done"]), 3)
