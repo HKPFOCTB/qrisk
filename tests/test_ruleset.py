@@ -29,7 +29,8 @@ def _result() -> ScanResult:
 
 class RulesetVersionTest(unittest.TestCase):
     def test_version_matches_expected(self):
-        self.assertEqual(RULESET_VERSION, "0.3.0")
+        # 任务 39 新增迁移建议后按规则提升至 0.3.1（同步 ruleset-changes.md）
+        self.assertEqual(RULESET_VERSION, "0.3.1")
 
     def test_components_bound_to_three_modules(self):
         self.assertEqual(set(RULESET_COMPONENTS), {"risk", "confidence", "migration"})

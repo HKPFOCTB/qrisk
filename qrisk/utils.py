@@ -121,6 +121,12 @@ def address_script(address: str) -> tuple[str, str]:
             return "p2wsh", prog.hex()
         if version == 1 and len(prog) == 32:
             return "p2tr", prog.hex()
+        # BIP-360（P2QRH）等后量子地址草案：这里**只做地址格式识别**。
+        # 草案的最终 witness version / 编码尚未定案，因此仅对
+        # "witness v2 + 32 字节程序" 标注为实验性后量子脚本候选；
+        # 不推断密码学强度、不承诺量子安全、不改 risk.py 判定内核。
+        if version == 2 and len(prog) == 32:
+            return "pqc_candidate", prog.hex()
         if 2 <= version <= 16:
             return f"unknown-witness-v{version}", prog.hex()
         raise ValueError(f"unsupported witness version {version}")

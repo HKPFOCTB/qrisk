@@ -190,6 +190,14 @@ def scan_btc(
             "判定依据为协议层面的必然暴露（全量统计字段），非抽样遗漏。"
         )
     notes.append("公共索引节点可能返回滞后数据；最终结果应以自建全节点索引为准。")
+    if atype == "pqc_candidate":
+        # 任务 39：只给标签与红线说明，不新增猜测性风险判定
+        notes.insert(0, "[标签] 实验性后量子脚本（PQC 草案格式）：仅识别地址格式，不代表量子安全")
+        notes.append(
+            "BIP-360（P2QRH）等后量子地址规范仍为草案，witness version 与编码方式尚未定案；"
+            "本工具只按地址格式识别，不推断其密码学强度、不预测 Q-Day、不承诺绝对量子安全。"
+        )
+        notes.append("PQC 算法本身也有密码假设风险；具体安全性须以最终定案规范与独立审计为准。")
 
     return ScanResult(
         chain="BTC",

@@ -150,6 +150,20 @@ _TIP_BTC_REUSE = MigrationTip(
     ),
 )
 
+# 任务 39：实验性后量子脚本（只识别格式，严格沿用红线规范）
+_TIP_BTC_PQC = MigrationTip(
+    priority="watch",
+    title="实验性后量子脚本：关注草案定案与可升级性",
+    detail=(
+        "该地址被识别为实验性后量子脚本格式（BIP-360 / P2QRH 相关草案），"
+        "仅表示地址格式匹配，不等于资产已具备量子抗性。"
+        "建议关注 BIP 定案进展、钱包与协议对该格式的兼容性，以及签名方案的可升级路径；"
+        "PQC 算法本身也有密码假设风险，不存在绝对「量子安全」。"
+        "本报告不是迁移或交易指令，不预测 Q-Day、不提供转账步骤；"
+        "具体决策须自行研究并承担风险。"
+    ),
+)
+
 _TIP_ETH_GENERAL = MigrationTip(
     priority="plan",
     title="ETH：关注账户抽象与可升级验证器",
@@ -203,6 +217,8 @@ def recommendations(result: ScanResult) -> list[MigrationTip]:
             tips.append(_TIP_BTC_P2TR)
         if atype in ("p2pkh", "p2wpkh"):
             tips.append(_TIP_BTC_REUSE)
+        if atype == "pqc_candidate":
+            tips.append(_TIP_BTC_PQC)
     elif chain == "ETH":
         tips.append(_TIP_ETH_GENERAL)
         if "contract" in atype or atype in ("eip7702",):

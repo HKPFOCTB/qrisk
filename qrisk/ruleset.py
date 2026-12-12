@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-RULESET_VERSION = "0.3.0"
+RULESET_VERSION = "0.3.1"
 RULESET_UPDATED = "2026-12-12"
 
 # 规则版本绑定的三个判定模块（改动其中任意一个都要提升 RULESET_VERSION）
