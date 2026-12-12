@@ -81,6 +81,50 @@ Options:
 
 **Reproducible deps**: `requirements.txt` uses version ranges (quick install); for an exact environment use `requirements-lock.txt` (27 pinned packages incl. transitive deps) — see the file header.
 
+## Configuration (v0.3)
+
+`qrisk/config.py` moves the previously hard-coded timeouts, rate limits, data-source lists and cache settings into configuration. Load order: **built-in defaults → `./qrisk.toml` → `QRISK_*` environment variables**. With no config present, behaviour is identical to v0.2.
+
+```bash
+qrisk config show                          # effective config + origin (default / file / env)
+qrisk config show --json
+qrisk config show --config qrisk.toml.example
+python3 -m qrisk <address> --config ./qrisk.toml
+```
+
+Full example: [`qrisk.toml.example`](qrisk.toml.example) (**not loaded automatically** — copy it to `./qrisk.toml`, or point `--config` / `QRISK_CONFIG` at it):
+
+```toml
+[sources]
+esplora = ["https://blockstream.info/api", "https://mempool.space/api"]
+evm_rpc = ["https://ethereum-rpc.publicnode.com"]
+blockchair = "https://api.blockchair.com/ethereum/transactions"
+self_hosted_esplora = []        # self-hosted nodes (explicit opt-in, highest priority)
+
+[network]
+timeout = 25
+retries = 0
+
+[batch]
+workers = 2
+delay = 0.5
+
+[web]
+rate_limit_enabled = true       # separate switch, on by default
+min_interval = 1.0
+
+[cache]
+ttl = 300
+size = 512
+
+[features]
+multi_source = false            # multi-source / cross-check explicit opt-in
+```
+
+Environment overrides: `QRISK_ESPLORA`, `QRISK_EVM_RPC`, `QRISK_BLOCKCHAIR`, `QRISK_SELF_HOSTED_ESPLORA`, `QRISK_SELF_HOSTED_EVM_RPC`, `QRISK_BITCOIN_RPC`, `QRISK_TIMEOUT`, `QRISK_RETRIES`, `QRISK_BATCH_WORKERS`, `QRISK_BATCH_DELAY`, `QRISK_WEB_RATE_LIMIT`, `QRISK_WEB_MIN_INTERVAL`, `QRISK_CACHE_TTL`, `QRISK_CACHE_SIZE`, `QRISK_MULTI_SOURCE`. Lists are comma-separated; booleans accept `1/0/true/false`. Invalid config produces a clear error (exit code 2); unknown keys are never silently ignored.
+
+> **Risk notice:** adding an endpoint sends scan requests to a third-party node — check its terms and data trustworthiness yourself. `features.multi_source` is off by default; only then are health probes, failover and cross-checks enabled. The config file **enables no disk persistence** — cache on disk still needs `--persist-cache`, and batch state files need `--state` / `--resume`. Public nodes may lag or disagree; confirm results against a self-hosted full-node index.
+
 ## Risk levels
 
 | Level | Rule |

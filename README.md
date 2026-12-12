@@ -79,6 +79,50 @@ python3 -m qrisk <eth-address> --offchain-sig-hint
 
 **依赖复现**：`requirements.txt` 用范围约束（适合快速安装）；需精确复现环境时用 `requirements-lock.txt`（27 个固定版本，含传递依赖），见文件内说明。
 
+## 配置（v0.3）
+
+`qrisk/config.py` 把原先硬编码的超时、限流、数据源列表、缓存参数外移。加载优先级：**内置默认值 → `./qrisk.toml` → 环境变量 `QRISK_*`**。不指定任何配置时，行为与 v0.2 完全一致。
+
+```bash
+qrisk config show                          # 打印生效配置 + 来源标注（default / file / env）
+qrisk config show --json
+qrisk config show --config qrisk.toml.example
+python3 -m qrisk <address> --config ./qrisk.toml
+```
+
+完整示例见 [`qrisk.toml.example`](qrisk.toml.example)（**不会自动加载**，需复制为 `./qrisk.toml` 或用 `--config` / `QRISK_CONFIG` 指定）：
+
+```toml
+[sources]
+esplora = ["https://blockstream.info/api", "https://mempool.space/api"]
+evm_rpc = ["https://ethereum-rpc.publicnode.com"]
+blockchair = "https://api.blockchair.com/ethereum/transactions"
+self_hosted_esplora = []        # 自建节点（显式开关，优先级最高）
+
+[network]
+timeout = 25                   # 单次请求超时秒
+retries = 0                    # 单请求重试次数
+
+[batch]
+workers = 2
+delay = 0.5
+
+[web]
+rate_limit_enabled = true       # Web 限流单独开关，默认开启
+min_interval = 1.0
+
+[cache]
+ttl = 300
+size = 512
+
+[features]
+multi_source = false            # 多源 / 交叉校验显式开关
+```
+
+环境变量对照（覆盖文件与默认值）：`QRISK_ESPLORA`、`QRISK_EVM_RPC`、`QRISK_BLOCKCHAIR`、`QRISK_SELF_HOSTED_ESPLORA`、`QRISK_SELF_HOSTED_EVM_RPC`、`QRISK_BITCOIN_RPC`、`QRISK_TIMEOUT`、`QRISK_RETRIES`、`QRISK_BATCH_WORKERS`、`QRISK_BATCH_DELAY`、`QRISK_WEB_RATE_LIMIT`、`QRISK_WEB_MIN_INTERVAL`、`QRISK_CACHE_TTL`、`QRISK_CACHE_SIZE`、`QRISK_MULTI_SOURCE`；列表项用逗号分隔，布尔值用 `1/0/true/false`。非法配置给出明确报错（退出码 2），不会静默忽略拼写错误。
+
+> **风险提示**：新增外部端点等于把扫描请求发往第三方节点，请自行核对服务条款与数据可信度；`features.multi_source` 默认关闭，开启后才做健康探测、故障切换与多源交叉比对。配置文件**不启用任何磁盘持久化**——缓存落盘仍需 `--persist-cache`，批量状态文件需 `--state` / `--resume`。公共节点可能滞后或不一致，结果以自建全节点索引为准。
+
 ## 风险等级
 
 | 等级 | 判定规则 |

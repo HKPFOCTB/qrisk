@@ -6,9 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-from .btc import DEFAULT_ESPLORA
 from .cache import MemoryCache
-from .eth import DEFAULT_RPC
+from .config import ConfigError, load_config
 from .log import set_level
 from .models import ScanResult
 from .pcache import PersistentCache, default_db_path
@@ -34,9 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--md", metavar="FILE", help="导出 Markdown 报告到指定文件")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出完整结果")
     parser.add_argument("--max-tx", type=int, default=300, help="最多扫描的交易数（默认 300）")
-    parser.add_argument("--rpc", default=DEFAULT_RPC, help="以太坊 RPC 端点")
-    parser.add_argument("--esplora", default=DEFAULT_ESPLORA, help="Esplora API 基址")
-    parser.add_argument("--timeout", type=int, default=25, help="单次请求超时（秒）")
+    parser.add_argument("--rpc", default=None, help="以太坊 RPC 端点（默认取配置）")
+    parser.add_argument("--esplora", default=None, help="Esplora API 基址（默认取配置）")
+    parser.add_argument("--timeout", type=int, default=None, help="单次请求超时秒（默认取配置 25）")
+    parser.add_argument(
+        "--config", metavar="PATH", default="",
+        help="指定 TOML 配置文件（默认查找 ./qrisk.toml；环境变量 QRISK_* 优先）",
+    )
     parser.add_argument(
         "--offchain-sig-hint",
         action="store_true",
@@ -44,8 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-cache", action="store_true", help="禁用缓存（每次都重新请求）")
     parser.add_argument("--cache-stats", action="store_true", help="输出缓存命中统计到 stderr")
-    parser.add_argument("--cache-ttl", type=int, default=300, help="缓存 TTL 秒数（默认 300）")
-    parser.add_argument("--cache-size", type=int, default=512, help="缓存最大条目数（默认 512）")
+    parser.add_argument("--cache-ttl", type=int, default=None, help="缓存 TTL 秒数（默认取配置 300）")
+    parser.add_argument("--cache-size", type=int, default=None, help="缓存最大条目数（默认取配置 512）")
     parser.add_argument(
         "--persist-cache", action="store_true",
         help="启用磁盘持久缓存（跨进程复用结果；默认 SQLite）",
@@ -123,6 +126,58 @@ def handle_cache_command(argv: list[str]) -> int:
     return 2
 
 
+# config show 展示用的分组键 → Config 字段名（用于标注来源）
+_DISPLAY_ORIGIN = {
+    "workers": "batch_workers",
+    "delay": "batch_delay",
+    "ttl": "cache_ttl",
+    "size": "cache_size",
+    "rate_limit_enabled": "web_rate_limit_enabled",
+    "min_interval": "web_min_interval",
+    "multi_source": "multi_source_enabled",
+}
+
+
+def build_config_parser() -> argparse.ArgumentParser:
+    """qrisk config show —— 打印当前生效配置（不发起任何网络请求）。"""
+    parser = argparse.ArgumentParser(
+        prog="qrisk config",
+        description="查看当前生效配置：内置默认 → ./qrisk.toml → QRISK_* 环境变量",
+        epilog="配置文件只影响参数；多源与持久化均为显式开关，详见 README 风险提示。",
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+    show = sub.add_parser("show", help="打印当前生效配置")
+    show.add_argument("--config", metavar="PATH", default="", help="指定 TOML 配置文件")
+    show.add_argument("--json", action="store_true", help="以 JSON 输出")
+    return parser
+
+
+def handle_config_command(argv: list[str]) -> int:
+    args = build_config_parser().parse_args(argv)
+    from .log import error
+
+    try:
+        cfg = load_config(path=args.config or None)
+    except ConfigError as exc:
+        error(f"配置加载失败：{exc}")
+        return 2
+
+    data = cfg.as_dict()
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+
+    print(f"生效配置文件：{data['config_file']}")
+    for group in ("sources", "network", "batch", "web", "cache", "features"):
+        print(f"\n[{group}]")
+        for key, value in data[group].items():
+            origin = data["origins"].get(_DISPLAY_ORIGIN.get(key, key), "default")
+            mark = f"  ({origin})" if origin != "default" else ""
+            print(f"  {key:24s} = {value}{mark}")
+    print("\n来源标注：未标注 = 内置默认；file = 配置文件；env = 环境变量。")
+    return 0
+
+
 def build_web_parser() -> argparse.ArgumentParser:
     """qrisk web —— 本地 Web 演示（只监听 127.0.0.1，不面向公网）。"""
     parser = argparse.ArgumentParser(
@@ -169,16 +224,31 @@ def handle_web_command(argv: list[str]) -> int:
 
 
 def main() -> int:
-    # 子命令分发：qrisk cache ... / qrisk web ... 不经过地址扫描
+    # 子命令分发：qrisk cache / web / config / batch 不经过单地址扫描
     if len(sys.argv) > 1 and sys.argv[1] == "cache":
         return handle_cache_command(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "web":
         return handle_web_command(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "config":
+        return handle_config_command(sys.argv[2:])
 
     args = build_parser().parse_args()
     address = args.address.strip()
 
     set_level("verbose" if args.verbose else ("quiet" if args.quiet else "normal"))
+
+    # v0.3 任务 34：未显式指定的参数取配置值（无配置时与 v0.2 硬编码完全一致）
+    try:
+        cfg = load_config(path=args.config or None)
+    except ConfigError as exc:
+        from .log import error
+        error(f"配置加载失败：{exc}")
+        return 2
+    timeout = args.timeout if args.timeout is not None else cfg.timeout
+    cache_ttl = args.cache_ttl if args.cache_ttl is not None else cfg.cache_ttl
+    cache_size = args.cache_size if args.cache_size is not None else cfg.cache_size
+    esplora = args.esplora or cfg.esplora[0]
+    rpc = args.rpc or cfg.evm_rpc[0]
 
     # v0.2：可选磁盘持久缓存；未启用时沿用内存缓存，默认 300/512 行为不变。
     try:
@@ -187,14 +257,14 @@ def main() -> int:
             cache = PersistentCache(
                 db_path,
                 backend=args.cache_backend,
-                ttl=args.cache_ttl,
-                maxsize=args.cache_size,
+                ttl=cache_ttl,
+                maxsize=cache_size,
                 enabled=not args.no_cache,
             )
         else:
             cache = MemoryCache(
-                ttl=args.cache_ttl,
-                maxsize=args.cache_size,
+                ttl=cache_ttl,
+                maxsize=cache_size,
                 enabled=not args.no_cache,
             )
     except Exception as exc:
@@ -214,9 +284,9 @@ def main() -> int:
         result: ScanResult = scan_address(
             address,
             args.chain,
-            esplora=args.esplora,
-            rpc=args.rpc,
-            timeout=args.timeout,
+            esplora=esplora,
+            rpc=rpc,
+            timeout=timeout,
             max_tx=args.max_tx,
             offchain_sig_hint=args.offchain_sig_hint,
             cache=cache,

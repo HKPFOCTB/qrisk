@@ -1,0 +1,50 @@
+# qrisk 示例配置（v0.3 任务 34）
+# 用法：复制为 ./qrisk.toml 后生效；或用 --config PATH / QRISK_CONFIG 指定。
+# 优先级：内置默认 → ./qrisk.toml → 环境变量 QRISK_*
+# 查看生效配置：qrisk config show   （加 --json 输出 JSON）
+#
+# ⚠ 风险提示：
+# - 新增外部端点意味着把扫描请求发往第三方节点，请自行核对服务条款与数据可信度；
+# - [features].multi_source 默认 false，开启后才会做健康探测、故障切换与多源交叉比对；
+# - 本文件不启用任何磁盘持久化；缓存落盘仍需 --persist-cache，批量状态文件需 --state/--resume；
+# - 公共节点可能返回滞后/不一致数据，结果以自建全节点索引为准。
+
+[sources]
+# Esplora（BTC 地址/交易数据）。默认只用 blockstream.info。
+esplora = [
+  "https://blockstream.info/api",
+  # "https://mempool.space/api",
+]
+# EVM JSON-RPC（余额 / code / 签名恢复）。默认只用 publicnode。
+evm_rpc = [
+  "https://ethereum-rpc.publicnode.com",
+]
+# Blockchair（ETH 交易枚举；标准 JSON-RPC 无法按地址枚举历史交易）。
+blockchair = "https://api.blockchair.com/ethereum/transactions"
+
+# 自建节点（显式开关；数据源打分中优先级最高，仅在 multi_source 开启时参与选择）。
+# 例："http://127.0.0.1:3000" 为本地 Esplora 兼容服务，"http://127.0.0.1:8545" 为本地 EVM RPC。
+self_hosted_esplora = []
+self_hosted_evm_rpc = []
+# 自建 Bitcoin Core RPC（可选登记；只读用途，不构造交易）。
+bitcoin_rpc = ""
+
+[network]
+timeout = 25          # 单次请求超时秒（1-300）
+retries = 0           # 单请求重试次数（0-5，默认 0 与 v0.2 一致）
+
+[batch]
+workers = 2           # 批量默认并发（1-16）
+delay = 0.5           # 请求最小间隔秒（0-60）
+
+[web]
+rate_limit_enabled = true   # Web 限流单独开关，默认开启
+min_interval = 1.0          # 两次扫描最小间隔秒
+
+[cache]
+ttl = 300             # 缓存 TTL 秒
+size = 512            # 最大条目数
+
+[features]
+# 多数据源 / 交叉校验显式开关。默认 false = 完全沿用 v0.2 的单源行为。
+multi_source = false
