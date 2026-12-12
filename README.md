@@ -189,6 +189,18 @@ multi_source = false            # 多源 / 交叉校验显式开关
 
 全部数据源为公开只读接口；工具不存储私钥、不构造交易、不发送交易。结果以全节点索引为准。
 
+## 多数据源与交叉校验（v0.3，显式开关）
+
+`qrisk/sources.py` 把 Esplora、EVM RPC、Blockchair、自建 Bitcoin Core RPC 统一包装为 `DataSource`，并提供 `EndpointPool`。**默认关闭**（`[features].multi_source = true` 或 `QRISK_MULTI_SOURCE=1` 开启）；关闭时完全沿用 v0.2 单源路径。
+
+开启后：
+
+- 扫描前健康探测，连续失败 2 次熔断 30 秒；按打分选端点：**可靠自建节点(3) > 官方索引(2) > 公共第三方(1)**；失败自动切备选；
+- 关键事实（当前余额、BTC spent / 公钥是否曾暴露、ETH 是否合约）在备选源上交叉比对；不一致时写入 `confidence.summary` 与 CSV 的 `confidence_note`、不确定性来源，**绝不覆盖风险等级**；
+- 全部候选不可用 → 抛 `DataSourceUnavailableError`：CLI 报「数据源不可用」退出码 2，Web 返回统一错误 JSON，批量记为 `error` 行，**不输出虚假风险结论**。
+
+> **风险提示**：开启等于向更多第三方节点发请求，请自行核对服务条款；公共节点可能因重组/滞后给出**互相矛盾**的数据，多源只提升**可用性**，不提高判定准确性；结果仍以自建全节点索引为准。自建 Bitcoin RPC 目前只参与探测与打分，关键事实比对走 Esplora 兼容端点。
+
 ## 批量扫描（v0.2）
 
 `scripts/batch_scan.py` 复用单地址的判定逻辑，支持 CSV 批量扫描：
@@ -214,7 +226,28 @@ python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
 python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
-输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error`。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
+输出列：`address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error, ruleset_version`（末列于 v0.3 追加，原有 16 列不变，旧脚本兼容）。进度与警告走 stderr；单行失败记为 `error` 不中断整批；判定逻辑完全复用 `scan_btc/scan_eth`，无重复实现。
+
+### v0.3 批量增强
+
+`qrisk batch` 子命令与 `scripts/batch_scan.py` 同源（同一个 `main`），参数与 CSV 结构一致：
+
+```bash
+qrisk batch addresses.csv -o results.csv --state results.state.json
+qrisk batch addresses.csv -o results.csv --state results.state.json --resume \
+  --summary summary.json --summary-md summary.md --failed-csv failed.csv
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--state PATH` | 断点续扫状态文件（显式开关；不指定则不写任何状态文件） |
+| `--resume` | 跳过状态文件里已完成的地址；输出 CSV 追加且不重复表头 |
+| `--summary PATH` / `--summary-md PATH` | 汇总统计报表（JSON / Markdown） |
+| `--failed-csv PATH` | 单独输出失败地址 `address,error` |
+| `--log-file PATH` | 结构化日志（同 CLI / Web） |
+| `--workers` / `--delay` | 显式覆盖配置里的 `batch.workers` / `batch.delay` |
+
+汇总报表统计高/中/低/未知数量、置信度分布、按链分组、错误与证据不完整数；分母为成功扫描数，UNKNOWN 与错误单列，**仅代表本批次样本，不代表全网暴露率**。并发上限 + 全局最小间隔防止触发上游风控；状态文件用原子替换写，中断后可接着跑。
 
 ## 本地 Web Demo（v0.2）
 
@@ -256,7 +289,7 @@ qrisk web --port 8765 --min-interval 1.5
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
 
 ```bash
-# 单元测试（47 项：缓存 11 + 迁移建议 9 + 置信度 13 + Web 14）
+# 单元测试（109 项：v0.2 的 47 项 + v0.3 的 62 项；分解见 TESTS.md）
 python3 -m unittest discover -s tests -v
 
 # 13 条风险规则分支测试（纯逻辑，无需网络）
@@ -279,6 +312,20 @@ print(f"{len(cases)}/{len(cases)} passed")
 PY
 ```
 
+## 规则版本与审计追溯（v0.3）
+
+`qrisk/ruleset.py` 定义 `RULESET_VERSION`（当前 `0.3.1`），与软件版本相互独立，绑定 `risk.py` / `confidence.py` / `migration.py` 三类判定规则。终端、Markdown、JSON、批量 CSV 四份输出都带 `ruleset_version`；变更清单见 [`ruleset-changes.md`](ruleset-changes.md)（含 BIP/EIP 依据与改动原因）。校验用 `assert_ruleset_match(payload)`，不匹配抛 `RulesetMismatchError`。
+
+> 修改风险判定、置信映射或迁移建议时，必须同步提升规则版本、追加变更记录、更新单测断言——这样每份报告都能追溯到「用哪套规则算出来的」。
+
+## 结构化日志（v0.3）
+
+`qrisk/slog.py` 输出 JSON Lines，字段含 `ts/level/event/address/source/...`，级别 `debug/info/warning/error`，默认 `info`。**默认不写终端、不落盘**，正常扫描零额外打印；`--verbose` 开启 debug 并输出到 stderr，`--log-file PATH` 显式写入文件（CLI / `qrisk web` / `qrisk batch` 均支持）。
+
+覆盖事件：`upstream_request_failed` / `upstream_rpc_failed` / `upstream_index_failed` / `scan_degraded_unknown` / `source_probe` / `source_degraded` / `address_validation_failed` / `cache_hit|miss|expired|set` / `batch_row_failed` / `web_scan_failed` / `web_unhandled` 等。
+
+> **风险提示**：`--log-file` 会把地址与端点信息写入本地文件，属于显式持久化开关，请自行管理文件权限与留存；日志不含私钥，工具不构造交易。Web 内部异常只写日志，前端始终返回统一错误 JSON。
+
 ## 免责声明（红线）
 
 1. 本工具仅用于学术与安全研究，不预测量子计算机上线时间，不代表地址会立刻被攻击；
@@ -292,14 +339,9 @@ PY
 **v0.2.0 已发布**，完整变更见 [CHANGELOG.md](CHANGELOG.md)：CSV 批量扫描、
 SQLite / DuckDB 持久缓存、后量子迁移建议、置信度与证据权重备注、本地 Web Demo。
 
-**v0.3 处于规划阶段（尚未开始实现）**，见 [ROADMAP.md](ROADMAP.md)：
+**v0.3.0 已发布**（见 [CHANGELOG.md](CHANGELOG.md)）：配置模块、数据源重构与多源交叉校验、批量续扫与汇总报表、规则版本与审计追溯、结构化日志、PQC 地址格式识别。实现范围与取舍见 [ROADMAP.md](ROADMAP.md)（已转为已交付记录）。
 
-- 多数据源与降级策略（Esplora 备选节点轮询 / 自动切换，Blockchair 降级）
-- 汇总风险统计报表导出
-- 更多链 / 脚本类型支持（需先单独建模，口径风险高）
-- 更精细的速率控制与批量扫描并发调度
-
-更长期候选（不在 v0.3 范围）：暴露路径时间线可视化。
+下一步 **v0.4（待启动）**：SDK 稳定化、Web 批量导入、审计包导出；更长候选：暴露路径时间线可视化。
 
 ## 开放数据报告
 

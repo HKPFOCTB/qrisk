@@ -188,6 +188,18 @@ The address stores a hash of the public key. Grover's algorithm gives a square-r
 
 All sources are public and read-only. The tool never stores private keys, constructs transactions, or broadcasts them. Results should be confirmed against a self-hosted full-node index. Full test cases and expected outcomes are in [TESTS.md](TESTS.md).
 
+## Multi-source & cross-check (v0.3, explicit opt-in)
+
+`qrisk/sources.py` wraps Esplora, EVM RPC, Blockchair and self-hosted Bitcoin Core RPC behind a common `DataSource` interface, managed by `EndpointPool`. **Off by default** (`[features].multi_source = true` or `QRISK_MULTI_SOURCE=1`); when off, the v0.2 single-source path is used verbatim.
+
+When enabled:
+
+- Health probes before scanning; 2 consecutive failures trip a 30 s circuit breaker; endpoints are ranked **self-hosted(3) > official index(2) > public third-party(1)**, with automatic failover;
+- Key facts (balance, BTC spent / public-key exposure, ETH contract status) are cross-checked against one alternative source; disagreements go into `confidence.summary` / the CSV `confidence_note` and uncertainty sources, **never overriding the risk level**;
+- If every candidate is down, `DataSourceUnavailableError` is raised: the CLI reports "data source unavailable" (exit 2), the web demo returns the uniform error JSON, and batch rows record an `error` — **no fabricated risk conclusion**.
+
+> **Risk notice:** enabling this sends requests to more third-party nodes — check their terms. Public nodes may disagree due to reorgs or lag; multi-source improves **availability**, not accuracy. Confirm against a self-hosted full-node index. Self-hosted Bitcoin RPC currently only participates in probing and scoring; fact comparison stays with Esplora-compatible endpoints.
+
 ## Batch scanning (v0.2)
 
 `scripts/batch_scan.py` reuses the single-address scanning logic for CSV batch jobs:
@@ -213,7 +225,28 @@ python3 scripts/batch_scan.py batch1.csv -o out1.csv --persist-cache
 python3 scripts/batch_scan.py batch2.csv -o out2.csv --persist-cache
 ```
 
-Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error`. Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
+Output columns: `address, chain, address_type, risk, risk_label, has_balance, balance_desc, tx_scanned, evidence_incomplete, exposure_count, exposure_txids, notes, confidence, confidence_note, migration_tips, error, ruleset_version` (the last column was appended in v0.3; the original 16 are unchanged, so old scripts stay compatible). Progress/warnings go to stderr; a failing row is recorded in `error` without aborting the batch; all risk logic is reused from `scan_btc/scan_eth` with no duplication.
+
+### v0.3 batch enhancements
+
+The `qrisk batch` subcommand and `scripts/batch_scan.py` share the same `main` (same flags, same CSV structure):
+
+```bash
+qrisk batch addresses.csv -o results.csv --state results.state.json
+qrisk batch addresses.csv -o results.csv --state results.state.json --resume \
+  --summary summary.json --summary-md summary.md --failed-csv failed.csv
+```
+
+| Flag | Purpose |
+| --- | --- |
+| `--state PATH` | Resume state file (explicit opt-in; no state file is written without it) |
+| `--resume` | Skip completed addresses; append to the output CSV without repeating the header |
+| `--summary PATH` / `--summary-md PATH` | Aggregate statistics report (JSON / Markdown) |
+| `--failed-csv PATH` | Separate `address,error` output for re-runs |
+| `--log-file PATH` | Structured log (same as CLI / Web) |
+| `--workers` / `--delay` | Override config `batch.workers` / `batch.delay` |
+
+The aggregate report counts high/medium/low/unknown, confidence distribution, per-chain counts, errors and incomplete evidence; the denominator is successfully scanned addresses, UNKNOWN and errors are listed separately, and the numbers describe **this batch only, not the whole network**. A concurrency cap plus a global minimum interval avoids tripping upstream rate limiting; the state file is written atomically so an interrupted run can continue.
 
 ## Local web demo (v0.2)
 
@@ -257,9 +290,23 @@ Errors are always `{"error": {"code", "message", "hint"}}` with codes
 Full cases, expected risk results and edge cases are in [TESTS.md](TESTS.md):
 
 ```bash
-# Unit tests (47: cache 11 + migration 9 + confidence 13 + web 14)
+# Unit tests (109: 47 from v0.2 + 62 from v0.3; breakdown in TESTS.md)
 python3 -m unittest discover -s tests -v
 ```
+
+## Ruleset version & audit trail (v0.3)
+
+`qrisk/ruleset.py` defines `RULESET_VERSION` (currently `0.3.1`), independent of the software version, bound to the three rule modules `risk.py` / `confidence.py` / `migration.py`. Terminal, Markdown, JSON and batch CSV all carry `ruleset_version`; the change log with BIP/EIP references and rationale is [`ruleset-changes.md`](ruleset-changes.md). Validate with `assert_ruleset_match(payload)`; a mismatch raises `RulesetMismatchError`.
+
+> Any change to risk rules, confidence mapping or migration tips must bump the ruleset version, append a change-log row and update the unit-test assertion — so every report can be traced back to the rule set that produced it.
+
+## Structured logging (v0.3)
+
+`qrisk/slog.py` emits JSON Lines with `ts/level/event/address/source/...` at levels `debug/info/warning/error` (default `info`). **By default it writes nothing to the terminal and nothing to disk** — a normal scan produces zero extra output. `--verbose` enables debug and prints structured lines to stderr; `--log-file PATH` writes them to a file (supported by CLI, `qrisk web` and `qrisk batch`).
+
+Events include `upstream_request_failed`, `upstream_rpc_failed`, `upstream_index_failed`, `scan_degraded_unknown`, `source_probe`, `source_degraded`, `address_validation_failed`, `cache_hit|miss|expired|set`, `batch_row_failed`, `web_scan_failed`, `web_unhandled`.
+
+> **Risk notice:** `--log-file` writes addresses and endpoints to a local file — an explicit persistence switch, so manage permissions and retention yourself. Logs contain no private keys; the tool never constructs transactions. Web internal exceptions are only logged; the browser always receives the uniform error JSON.
 
 ## Disclaimer (red lines)
 
@@ -286,14 +333,9 @@ Outputs: `data/btc_sample.csv`, `data/btc_summary.json`, `figures/*.png`, `REPOR
 SQLite / DuckDB persistent cache, post-quantum migration guidance, confidence & evidence
 weighting, and the local web demo.
 
-**v0.3 is planning only (no implementation yet)** — see [ROADMAP.md](ROADMAP.md):
+**v0.3.0 is released** (see [CHANGELOG.md](CHANGELOG.md)): config module, data-source refactor with multi-source cross-checks, batch resume & aggregate reports, ruleset version & audit trail, structured logging, and PQC address format recognition. Scope and trade-offs are recorded in [ROADMAP.md](ROADMAP.md) (now a delivery record).
 
-- Multi-source & fallback strategy (round-robin / automatic failover across Esplora mirrors, Blockchair degradation)
-- Aggregate risk statistics report export
-- More chains / script types (requires separate modelling first; high risk of misstating the model)
-- Finer rate control and batch-scan concurrency scheduling
-
-Longer-term, outside v0.3: exposure-path timeline visualisation.
+Next: **v0.4 (not started)** — SDK stabilisation, web batch import, audit-package export; longer-term: exposure-path timeline visualisation.
 
 ## License
 

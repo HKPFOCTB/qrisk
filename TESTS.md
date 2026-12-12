@@ -1,4 +1,4 @@
-# qrisk 测试用例与预期结果（v0.2.0）
+# qrisk 测试用例与预期结果（v0.3.0）
 
 本文档定义可复现的测试用例。**风险等级描述的是「公钥暴露面」，不是被攻击概率**；
 断言的是规则输出，不代表真实世界会被攻击。
@@ -124,7 +124,7 @@ PY
 ### 4.1 持久缓存测试（v0.2，SQLite 默认）
 
 ```bash
-# 单元测试（47 项：缓存 11 + 迁移建议 9 + 置信度 13 + Web 14）
+# 单元测试（109 项：v0.2 的 47 项 + v0.3 的 62 项，见第 7 节分解）
 python3 -m unittest discover -s tests -v
 
 # 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
@@ -139,7 +139,7 @@ diff <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-1.json'))['ri
      <(python3 -c "import json;print(json.load(open('/tmp/qrisk-pc-2.json'))['risk'])")
 ```
 
-**预期**：47 项单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
+**预期**：全量单测全过；第一次 `hits=0`，第二次 `hits>0`（命中率 100%），两次 `risk` 相同；数据库文件落在 `--cache-db` 路径。批量脚本同样支持 `--persist-cache`，两批共享同一数据库。
 
 ### 4.2 增强统计与降级 / 清理子命令（v0.2）
 
@@ -306,7 +306,65 @@ curl -sS -o /dev/null -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8765/sca
 
 ---
 
-## 7. 边界 case（建议后续提为 GitHub issue）
+## 7. v0.3 新增测试（62 项）
+
+全部可离线运行（数据源与扫描器用桩替换），不依赖真实节点：
+
+| 模块 | 单测数 | 覆盖重点 |
+| --- | --- | --- |
+| `test_config.py` | 17 | 默认值与 v0.2 一致、TOML 解析、环境变量覆盖、非法配置友好报错、`config show` |
+| `test_sources.py` | 11 | 数据源打分、健康探测、熔断阈值、单节点宕机切换、全挂明确报错、分歧进入 `confidence_note` |
+| `test_batch.py` | 11 | CSV 列向后兼容、汇总统计、断点续扫、`failed.csv`、配置默认值、子命令分发 |
+| `test_ruleset.py` | 9 | 四份输出带版本、`assert_ruleset_match`、变更文档同步、版本硬编码断言 |
+| `test_slog.py` | 6 | 级别过滤、JSON 行结构、默认静默、Web 异常只写日志且前端统一错误 |
+| `test_pqc.py` | 6 | 样例 PQC 地址识别、老地址不受影响、标签/专用建议/红线、规则版本提升 |
+| `test_integration.py` | 2 | 多源切换/交叉比对/全挂报错集成冒烟、批量中断续扫端到端 |
+
+```bash
+# 全量单测（109 项）
+python3 -m unittest discover -s tests -v
+
+# 配置优先级与非法配置
+python3 -m qrisk config show
+QRISK_TIMEOUT=9 QRISK_ESPLORA="https://a.example/api,https://b.example/api" \
+  python3 -m qrisk config show
+QRISK_TIMEOUT=0 python3 -m qrisk config show     # 期望退出码 2 + 友好报错
+
+# 规则版本（四份输出同源）
+python3 - <<'PY'
+from qrisk.ruleset import RULESET_VERSION, assert_ruleset_match
+from qrisk.report import result_payload
+print(RULESET_VERSION)
+PY
+
+# 结构化日志：异常场景可排查，正常扫描无冗余打印
+QRISK_ESPLORA="https://127.0.0.1:9/api" \
+  python3 -m qrisk 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa --json \
+  --log-file /tmp/qrisk.jsonl --timeout 2
+cat /tmp/qrisk.jsonl                              # 含 address / source / event
+```
+
+### 7.1 多数据源切换（集成冒烟）
+
+`tests/test_integration.py` 用离线桩跑完整链路：自建端点优先 → 单节点宕机切备选 →
+关键事实分歧只写 `confidence_note` → 全部不可用抛 `DataSourceUnavailableError`。
+断言「事实一致时风险等级与置信等级都不变」，锁住「不改判定内核」的约束。
+
+### 7.2 批量续扫端到端
+
+同一集成测试覆盖：首轮写状态文件 → 模拟中断（状态只记录部分地址）→
+`--resume` 只扫剩余地址、输出 CSV 追加且不重复表头 → `failed.csv` / `summary.json` /
+`summary.md` 数字正确，且原有 16 列结构不变。
+
+### 7.3 规则版本校验
+
+`assert_ruleset_match(payload)` 不匹配时抛 `RulesetMismatchError`；
+`test_version_matches_expected` 硬编码断言当前版本，改动 `migration.py` 建议后
+若忘记提升 `RULESET_VERSION` 或忘记更新 `ruleset-changes.md`，测试会失败。
+
+---
+
+## 8. 边界 case（建议后续提为 GitHub issue）
 
 > 以下为本基线已知但未覆盖的边界，按项目规范应逐条建 issue 跟踪。
 
@@ -316,13 +374,13 @@ curl -sS -o /dev/null -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8765/sca
 | 2 | ETH 链下签名（EIP-191/712）无法从链上枚举 | 仅支持 `--offchain-sig-hint` 人工声明 | 覆盖盲区 |
 | 3 | P2SH / P2WSH 嵌套脚本未完整解析 | 保守标中风险 | 判定精度 |
 | 4 | P2TR tweaked x-only 公钥与原始公钥的语义差异 | 报告中已加严谨说明，仍计入高风险 | 密码学严谨性 |
-| 5 | Bech32m / 未来 witness 版本（v2+） | 识别为 `unknown-witness-vN`，按 P2TR 路径处理 | 前瞻兼容 |
+| 5 | Bech32m / 未来 witness 版本（v2+） | v2 + 32 字节程序识别为 `pqc_candidate`（仅格式识别，判为 UNKNOWN）；其余仍 `unknown-witness-vN` | 前瞻兼容 |
 | 6 | 公共 RPC 缓存节点可能返回滞后余额 | 报告注明「以全节点索引为准」 | 数据新鲜度 |
 | 7 | ETH 纯标准 JSON-RPC 无法按地址枚举交易历史 | 交易索引用 Blockchair；余额/code/签名恢复用 RPC | 架构约束 |
 
 ---
 
-## 8. 覆盖率小结
+## 9. 覆盖率小结
 
 | 维度 | 覆盖情况 |
 | --- | --- |
@@ -335,4 +393,10 @@ curl -sS -o /dev/null -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8765/sca
 | 置信度 | 13 项单测（分级/因子/不确定性/不改等级）+ 四输出 smoke |
 | 本地 Web Demo | 14 项单测（路由/校验/限流/超时/失败/不持久化）+ 真实 HTTP 烟测 |
 | 批量扫描 | 4 地址混合测试 + 重复地址缓存复用 |
-| 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用（均含迁移建议） |
+| 输出格式 | 文本 / `--json` / `--md` / 批量 CSV 均可用（含迁移建议、置信度、`ruleset_version`） |
+| 配置 | 17 项单测（默认/文件/环境/非法/show） |
+| 数据源 | 11 项单测 + 集成冒烟（打分/探测/熔断/切换/交叉比对/全挂报错） |
+| 批量增强 | 11 项单测 + 续扫端到端（状态文件/汇总报表/失败输出/列兼容） |
+| 规则版本 | 9 项单测（四输出带版本 + 校验 + 变更文档） |
+| 结构化日志 | 6 项单测（默认静默 + 异常可排查 + Web 观测） |
+| PQC 格式识别 | 6 项单测（样例识别 + 老地址不变 + 标签/建议/红线） |

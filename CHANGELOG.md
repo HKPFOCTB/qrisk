@@ -5,6 +5,53 @@
 
 ---
 
+## v0.3.0 — 2026-12-12
+
+**定位**：可靠性与可用性版本——加固数据源、批量扫描、配置化、规则可追溯。`qrisk/risk.py` 的 13 条风险规则分支**零改动**，置信等级决策（`_decide_level`）与迁移建议分级逻辑不变；所有输出仍由 `report.result_payload()` 同源生成。
+
+### 任务与能力清单（任务 34–40）
+
+| 任务 | 能力 | 入口 |
+| --- | --- | --- |
+| 34 | 配置模块：内置默认 → `./qrisk.toml` → `QRISK_*` 环境变量；数据源列表、超时/重试、批量并发/间隔、Web 限流开关、缓存参数 | `qrisk/config.py`、`qrisk config show`、`qrisk.toml.example` |
+| 35 | `DataSource` 抽象 + `EndpointPool`：健康探测、熔断切换、打分（自建>官方>公共）、多源交叉校验、全挂明确报错 | `qrisk/sources.py`、`scan_address(pool=...)` |
+| 36 | `qrisk batch` 子命令；配置化并发/间隔、`--state`/`--resume` 断点续扫、汇总 JSON/MD、`--failed-csv` | `qrisk/batch.py`（旧 `scripts/batch_scan.py` 同源薄包装） |
+| 37 | `RULESET_VERSION` 绑定风险/置信/迁移规则；四份输出加 `ruleset_version`；变更清单与校验 | `qrisk/ruleset.py`、`ruleset-changes.md` |
+| 38 | 结构化 JSON Lines 日志（debug/info/warning/error），默认静默、`--verbose`/`--log-file` 显式开关 | `qrisk/slog.py` |
+| 39 | BIP-360（P2QRH）草案地址格式识别；实验性后量子脚本标签与专用迁移建议 | `utils.address_script`、`migration.py` |
+| 40 | 双语文档、TESTS.md、集成测试、全量回归、版本标记 | 见下文「验证」 |
+
+### 兼容性与显式开关
+
+- CLI 默认行为、风险等级判定、JSON/Markdown/终端输出与 v0.2 兼容；批量 CSV **原有 16 列列名与顺序不变**，仅末尾追加 `ruleset_version`。
+- 所有持久化与外部数据源配置均为**显式开关 + 文档风险提示**：`--persist-cache`、`--state`/`--resume`、`--log-file`、`[features].multi_source`、`self_hosted_*` 端点；默认全部关闭/沿用 v0.2。
+- **Web 原则不变**：仅 `127.0.0.1`、只用进程内 `MemoryCache`、不落盘、不保存输入地址与结果；`web.rate_limit_enabled` 为单独开关（默认开启）。
+- `RULESET_VERSION`：`0.3.0` → **`0.3.1`**（任务 39 新增迁移建议后按规则提升，见 `ruleset-changes.md`）；与软件版本独立。
+- 历史快照（`REPORT*.md`、`ANNOUNCEMENT.md`、`data/btc_summary.json`）仍保留 `v0.1.0` 标记，未重跑。
+
+### 依赖
+
+核心依赖未变：Python 3.11 验证、`requirements.txt` 5 个直接依赖、`requirements-lock.txt` 27 个固定版本继续适用。v0.3 新增能力使用标准库 `tomllib`（Python 3.11 内置）；`fastapi`/`uvicorn`/`httpx` 仍为 Web Demo 可选依赖，`duckdb` 仍为可选缓存后端。无需 API Key。
+
+### 公共节点局限性与风险提示
+
+- Esplora 约 25 笔上限、Blockchair 限额与滞后、公共 RPC 速率限制与缓存滞后——**多数据源只提升可用性，不提升判定准确性**；节点分歧写入 `confidence_note` 且不覆盖风险等级，全部不可用时返回明确错误而非虚假结论。结果仍以自建全节点索引为准。
+- 自建 Bitcoin Core RPC 只参与健康探测与打分：Bitcoin Core 没有按地址取余额的轻量只读方法，关键事实比对走 Esplora 兼容端点。
+- `--log-file` 会写入地址与端点信息，`--state` 会写入已完成地址，均为显式持久化开关，需自行管理文件权限与留存。
+- 汇总报表只描述**本批次样本**，不代表全网暴露率；PQC 地址识别只是格式识别，草案未定案，不代表量子安全。
+
+### 免责声明
+
+沿用 v0.2.0 五条红线不变：仅学术与安全研究、不预测 Q-Day/量子计算机上线时间；评级描述**暴露面**而非被攻击概率；非正式安全审计报告、不可单独作为资产处置依据；PQC 也有密码假设风险、不存在绝对量子安全；不托管私钥、不构造交易、禁止非法用途。
+
+### 验证
+
+单测 **109/109**（v0.2 的 47 项 + v0.3 的 62 项，分解见 `TESTS.md`）；风险规则 13/13；地址校验、CLI 文本/JSON/Markdown、CSV 批量、持久缓存、`cache clear`、Web HTTP 烟测、配置优先级、多源切换、批量续扫端到端、四份输出 `ruleset_version` 全部通过。Web 与 CLI JSON 除 `scanned_at` 外逐字段一致。
+
+> **English summary:** v0.3.0 is a reliability/usability release adding a TOML+env config layer, a `DataSource`/`EndpointPool` abstraction with health probes, circuit breaking, scoring and cross-checks, a `qrisk batch` subcommand with resume/aggregate reports/failed CSV, ruleset versioning with an audit changelog, structured JSON-lines logging, and format-only recognition of BIP-360 P2QRH-style addresses. The 13 risk rules and the `_decide_level` logic are untouched; all outputs remain homomorphic through `result_payload()`. Every persistence or external-source capability is an explicit opt-in with documented risk notes; the web demo stays localhost-only with in-memory cache. Multi-source improves availability, not accuracy — disagreements go to `confidence_note` without overriding the risk level. Verified: 109/109 unit tests, 13/13 risk rules, full CLI/CSV/Web/cache/config/integration smoke tests. Same red-line disclaimer as v0.2.0.
+
+---
+
 ## v0.2.0 — 2026-12-06
 
 **定位**：把 v0.1 的单地址扫描，扩展为「可批量、可复用、可解释、可本地演示」的稳定版本。`qrisk/risk.py` **零改动**，13 条风险规则分支行为与 v0.1.0 完全一致。

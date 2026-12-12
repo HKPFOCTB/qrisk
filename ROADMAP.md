@@ -1,7 +1,9 @@
-# qrisk v0.3 路线规划（规划稿，尚未实现）
+# qrisk v0.3 路线规划（已交付，转为交付记录）
 
-> **状态**：本文是**规划文档**，不是已交付功能的说明。v0.3 尚未开始编码；v0.2.0 是当前稳定版本，见 [CHANGELOG.md](CHANGELOG.md)。
+> **状态**：v0.3.0 已于 2026-12-12 交付（tag `v0.3.0`）。本文转为**规划与取舍记录**，不再代表待办清单；实际变更见 [CHANGELOG.md](CHANGELOG.md)，测试见 [TESTS.md](TESTS.md)。
 > **目的**：把「用公共节点能不能稳定地拿到可复核的证据」和「拿到之后能不能汇总成可用结论」补齐，而不是扩大风险判定口径。
+
+**交付对照**：A+D 作为一个整体落地（EndpointPool + 熔断/打分/交叉校验 + 配置化并发与最小间隔；限流保持保守的全局最小间隔，未引入完整令牌桶）；B 落地（JSON/Markdown 汇总报表）；C 按保守子集落地（只做 BIP-360 P2QRH 草案的**地址格式识别**，未扩展 BTC 脚本类型、未新增链）；里程碑合并为一次 v0.3.0 发布，未按 0.3.1/0.3.2 拆分。
 
 *English summary at the end.*
 
@@ -118,4 +120,4 @@ v0.3 建议定性为**可靠性与可用性版本**：让同一个地址在公�
 
 ---
 
-> **English summary (planning only, not implemented):** v0.3 is proposed as a reliability & usability release. Four directions: **(A)** an `EndpointPool` with failover/round-robin across Esplora mirrors and ETH endpoints, health checks, circuit breaking, `source_id` in results and cache keys — improving availability, **not** accuracy; **(B)** a pure-function aggregate risk statistics report (Markdown/JSON) with a fixed denominator and explicit sample-bias wording; **(C)** finer BTC script-type coverage first, while new chains are deferred because e.g. Solana addresses *are* ed25519 public keys and cannot reuse the ECDSA hash-commitment model; **(D)** a token-bucket per-endpoint rate limiter with adaptive backoff on 429/503, conservative defaults, sharing state with A. Suggested priority: **A+D (P0, one shared foundation) → B (P1) → C (P2, deferred)**. Milestones M1/M2/M3 map to v0.3.0/0.3.1/0.3.2. Explicitly out of scope: public deployment, private keys, transactions, funding/sponsorship, Q-Day prediction, absolute-safety claims, and changing the 13 existing risk rules.
+> **English summary (delivered 2026-12-12 as v0.3.0; this file is now a record):** v0.3 is a reliability & usability release. A+D shipped together, B shipped, C shipped as a conservative subset (format recognition only), and the milestones were merged into one v0.3.0 release. See CHANGELOG.md for actual changes. Original plan: Four directions: **(A)** an `EndpointPool` with failover/round-robin across Esplora mirrors and ETH endpoints, health checks, circuit breaking, `source_id` in results and cache keys — improving availability, **not** accuracy; **(B)** a pure-function aggregate risk statistics report (Markdown/JSON) with a fixed denominator and explicit sample-bias wording; **(C)** finer BTC script-type coverage first, while new chains are deferred because e.g. Solana addresses *are* ed25519 public keys and cannot reuse the ECDSA hash-commitment model; **(D)** a token-bucket per-endpoint rate limiter with adaptive backoff on 429/503, conservative defaults, sharing state with A. Suggested priority: **A+D (P0, one shared foundation) → B (P1) → C (P2, deferred)**. Milestones M1/M2/M3 map to v0.3.0/0.3.1/0.3.2. Explicitly out of scope: public deployment, private keys, transactions, funding/sponsorship, Q-Day prediction, absolute-safety claims, and changing the 13 existing risk rules.
