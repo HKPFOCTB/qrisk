@@ -19,6 +19,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
+from . import slog
 from .log import debug
 
 
@@ -41,9 +42,11 @@ class MemoryCache:
             return None
         with self._lock:
             item = self._store.get(key)
+            source = key.split("|", 1)[0]
             if item is None:
                 self.misses += 1
                 debug(f"缓存未命中: {key[:90]}")
+                slog.debug("cache_miss", source=source, key=key[:120])
                 return None
             ts, value = item
             if time.time() - ts > self.ttl:
@@ -51,10 +54,12 @@ class MemoryCache:
                 self.misses += 1
                 self.expired += 1
                 debug(f"缓存过期: {key[:90]}")
+                slog.debug("cache_expired", source=source, key=key[:120])
                 return None
             self._store.move_to_end(key)
             self.hits += 1
             debug(f"缓存命中: {key[:90]}")
+            slog.debug("cache_hit", source=source, key=key[:120])
             return value
 
     def set(self, key: str, value: Any) -> None:
@@ -62,6 +67,7 @@ class MemoryCache:
             return
         with self._lock:
             debug(f"缓存写入: {key[:90]}")
+            slog.debug("cache_set", source=key.split("|", 1)[0], key=key[:120])
             self._store[key] = (time.time(), value)
             self._store.move_to_end(key)
             while len(self._store) > self.maxsize:

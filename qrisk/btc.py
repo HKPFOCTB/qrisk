@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import requests
 
+from . import slog
 from .cache import CACHE, MemoryCache, cache_key
 from .log import debug
 from .models import Exposure, ScanResult, RiskLevel
@@ -16,12 +17,18 @@ DEFAULT_ESPLORA = "https://blockstream.info/api"
 HEADERS = {"User-Agent": "qrisk/0.1 (public-chain research tool)"}
 
 
+def _addr_from_path(path: str) -> str:
+    parts = path.strip("/").split("/")
+    return parts[1] if len(parts) >= 2 and parts[0] == "address" else ""
+
+
 def _get(path: str, base: str, timeout: int, cache: MemoryCache = CACHE):
     key = cache_key(base, path)
     hit = cache.get(key)
     if hit is not None:
         return hit
     debug(f"GET {base + path}")
+    address = _addr_from_path(path)
     try:
         resp = requests.get(base + path, headers=HEADERS, timeout=timeout)
         if resp.status_code == 404:
@@ -29,8 +36,12 @@ def _get(path: str, base: str, timeout: int, cache: MemoryCache = CACHE):
         resp.raise_for_status()
         data = resp.json()
     except requests.RequestException as exc:
+        slog.warning("upstream_request_failed", address=address, source=base,
+                     path=path, error=f"{type(exc).__name__}: {exc}")
         raise RuntimeError(f"Esplora 请求失败: {exc}") from exc
     except ValueError as exc:
+        slog.warning("upstream_parse_failed", address=address, source=base,
+                     path=path, error=f"{type(exc).__name__}: {exc}")
         raise RuntimeError(f"Esplora 响应解析失败: {exc}") from exc
     cache.set(key, data)
     return data
@@ -49,6 +60,8 @@ def scan_btc(
         stats = _get(f"/address/{address}", esplora, timeout, cache)
         txs = _get(f"/address/{address}/txs", esplora, timeout, cache)
     except Exception as exc:
+        slog.warning("scan_degraded_unknown", address=address, source=esplora,
+                     reason=f"{type(exc).__name__}: {exc}")
         return ScanResult(
             chain="BTC", address=address, address_type=atype,
             risk=RiskLevel.UNKNOWN, has_balance=None, balance_desc="未能获取",

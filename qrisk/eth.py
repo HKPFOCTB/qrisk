@@ -10,6 +10,7 @@ import rlp
 from eth_keys import keys
 from eth_utils import keccak
 
+from . import slog
 from .cache import CACHE, MemoryCache, cache_key
 from .log import debug
 from .models import Exposure, ScanResult, RiskLevel
@@ -33,15 +34,23 @@ def _rpc(
     if hit is not None:
         return hit
     debug(f"RPC {method} -> {url}")
-    resp = requests.post(
-        url,
-        json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
-        headers=HEADERS,
-        timeout=timeout,
-    )
-    resp.raise_for_status()
-    payload = resp.json()
+    address = params[0] if params and isinstance(params[0], str) and params[0].startswith("0x") else ""
+    try:
+        resp = requests.post(
+            url,
+            json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1},
+            headers=HEADERS,
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        slog.warning("upstream_rpc_failed", address=address, source=url,
+                     method=method, error=f"{type(exc).__name__}: {exc}")
+        raise
     if "error" in payload:
+        slog.warning("upstream_rpc_error", address=address, source=url,
+                     method=method, error=str(payload["error"]))
         raise RuntimeError(f"RPC {method} 失败: {payload['error']}")
     result = payload["result"]
     cache.set(key, result)
@@ -78,8 +87,9 @@ def _unsigned_hash(tx: dict) -> bytes:
     return keccak(rlp.encode(unsigned))
 
 
-def _unknown_result(address: str, reason: str) -> ScanResult:
+def _unknown_result(address: str, reason: str, source: str = "") -> ScanResult:
     """数据获取失败时返回 UNKNOWN 报告，而不是让整个命令崩溃。"""
+    slog.warning("scan_degraded_unknown", address=address, source=source, reason=reason)
     return ScanResult(
         chain="ETH",
         address=address,
@@ -111,7 +121,7 @@ def scan_eth(
         code = _rpc("eth_getCode", [address, "latest"], rpc, timeout, cache)
         balance_wei = int(_rpc("eth_getBalance", [address, "latest"], rpc, timeout, cache), 16)
     except Exception as exc:
-        return _unknown_result(address, f"RPC 不可用或超时: {exc}")
+        return _unknown_result(address, f"RPC 不可用或超时: {exc}", source=rpc)
 
     # EIP-7702 委托 EOA 的 code 以 0xef0100 开头，本质是带私钥的 EOA，不是合约
     is_eip7702 = bool(code and code.startswith("0xef0100"))
@@ -135,7 +145,10 @@ def scan_eth(
             resp.raise_for_status()
             rows = resp.json().get("data", [])
         except Exception as exc:
-            return _unknown_result(address, f"交易索引不可用或解析失败: {exc}")
+            slog.warning("upstream_index_failed", address=address, source=blockchair,
+                         error=f"{type(exc).__name__}: {exc}")
+            return _unknown_result(address, f"交易索引不可用或解析失败: {exc}",
+                                   source=blockchair)
         cache.set(bc_key, rows)
 
     exposures: list[Exposure] = []

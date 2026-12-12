@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import slog
 from .cache import MemoryCache
 from .log import debug, error as log_error
 from .report import result_payload
@@ -137,6 +138,7 @@ def create_app(
         try:
             resolve_chain(address, req.chain)
         except (InvalidAddressError, ValueError) as exc:
+            slog.warning("address_validation_failed", address=address, error=str(exc))
             return _error(
                 400,
                 "invalid_address",
@@ -168,6 +170,7 @@ def create_app(
             )
         except DataSourceUnavailableError as exc:
             log_error(f"web 数据源不可用：{exc}")
+            slog.error("web_data_source_unavailable", address=address, reason=str(exc))
             return _error(
                 502,
                 "scan_failed",
@@ -190,6 +193,8 @@ def create_app(
             )
         except Exception as exc:  # 上游数据源异常、网络错误等
             log_error(f"web 扫描失败：{type(exc).__name__}: {exc}")
+            slog.error("web_scan_failed", address=address,
+                       error=f"{type(exc).__name__}: {exc}")
             return _error(
                 502,
                 "scan_failed",
@@ -200,12 +205,15 @@ def create_app(
             app.state.gate.release()
 
         debug(f"web 扫描完成：{result.chain} {result.risk.value}")
+        slog.info("web_scan_ok", address=address, chain=result.chain, risk=result.risk.value)
         # 与 CLI 的 `--json` 共用同一个序列化函数，保证结果完全一致
         return JSONResponse(content=result_payload(result))
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
         log_error(f"web 未处理异常：{type(exc).__name__}: {exc}")
+        slog.error("web_unhandled", path=str(request.url.path),
+                   error=f"{type(exc).__name__}: {exc}")
         return _error(500, "internal_error", "服务内部错误", "请查看启动终端输出")
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

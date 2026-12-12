@@ -23,6 +23,7 @@ from typing import Any
 
 import requests
 
+from . import slog
 from .cache import CACHE, MemoryCache, cache_key
 from .config import DEFAULT_BLOCKCHAIR, DEFAULT_ESPLORA, DEFAULT_EVM_RPC, Config
 from .log import debug, warn
@@ -293,6 +294,8 @@ class EndpointPool:
                 src.endpoint.alive = ok
             status[src.name] = ok
             debug(f"健康探测 {src.name}: {'存活' if ok else '不可用'}")
+            slog.debug("source_probe", source=src.url, kind=src.kind,
+                       label=src.endpoint.label, alive=ok)
         return status
 
     def candidates(self, kind: str) -> list[DataSource]:
@@ -313,6 +316,8 @@ class EndpointPool:
                 ep.cooldown_until = time.monotonic() + _COOLDOWN_SECONDS
             ep.alive = False
         warn(f"数据源降级 {source.name}（连续失败 {ep.failures} 次）：{reason}")
+        slog.warning("source_degraded", source=source.url, kind=source.kind,
+                     label=ep.label, failures=ep.failures, reason=reason)
 
     def mark_success(self, source: DataSource) -> None:
         with self._lock:
@@ -320,6 +325,7 @@ class EndpointPool:
             ep.failures = 0
             ep.cooldown_until = 0.0
             ep.alive = True
+        slog.debug("source_recovered", source=source.url, kind=source.kind)
 
     def summary(self) -> list[dict]:
         return [s.endpoint.as_dict() for s in self.sources]

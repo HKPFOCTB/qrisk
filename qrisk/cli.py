@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import slog
 from .cache import MemoryCache
 from .config import ConfigError, load_config
 from .log import set_level
@@ -65,6 +66,10 @@ def build_parser() -> argparse.ArgumentParser:
     log_group = parser.add_mutually_exclusive_group()
     log_group.add_argument("--verbose", action="store_true", help="输出调试信息（请求/缓存命中）到 stderr")
     log_group.add_argument("--quiet", action="store_true", help="静默模式：仅输出报告结果与错误")
+    parser.add_argument(
+        "--log-file", metavar="PATH", default="",
+        help="结构化 JSON Lines 日志写入文件（显式开关；默认不落盘、不打印）",
+    )
     return parser
 
 
@@ -193,6 +198,10 @@ def build_web_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--timeout", type=int, default=25, help="单次上游请求超时（秒，默认 25）")
     parser.add_argument("--max-tx", type=int, default=300, help="最多扫描的交易数（默认 300）")
+    parser.add_argument(
+        "--log-file", metavar="PATH", default="",
+        help="结构化 JSON Lines 日志写入文件（显式开关；默认不落盘）",
+    )
     return parser
 
 
@@ -207,6 +216,7 @@ def handle_web_command(argv: list[str]) -> int:
     except ConfigError as exc:
         print(f"[web] 配置加载失败：{exc}", file=sys.stderr)
         return 2
+    slog.configure(level="info", path=args.log_file or None)
     # Web 限流是配置里的单独开关：关闭等价于取消最小间隔（单飞互斥仍保留）
     min_interval = (
         args.min_interval if args.min_interval is not None
@@ -256,6 +266,8 @@ def main() -> int:
     address = args.address.strip()
 
     set_level("verbose" if args.verbose else ("quiet" if args.quiet else "normal"))
+    slog.configure(level="debug" if args.verbose else "info",
+                   console=args.verbose, path=args.log_file or None)
 
     # v0.3 任务 34：未显式指定的参数取配置值（无配置时与 v0.2 硬编码完全一致）
     try:
@@ -297,6 +309,7 @@ def main() -> int:
         resolve_chain(address, args.chain)
     except ValueError as exc:
         from .log import error
+        slog.warning("address_validation_failed", address=address, error=str(exc))
         error(f"地址校验失败：{exc}")
         return 2
 

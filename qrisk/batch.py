@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import __version__ as QRISK_VERSION
+from . import __version__ as QRISK_VERSION, slog
 from .btc import scan_btc
 from .cache import MemoryCache
 from .config import ConfigError, load_config
@@ -127,6 +127,7 @@ def scan_one(
         })
     except Exception as exc:
         base["error"] = f"{type(exc).__name__}: {exc}"
+        slog.warning("batch_row_failed", address=address, error=base["error"])
     return base
 
 
@@ -165,6 +166,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--summary", metavar="PATH", default="", help="汇总统计报表 JSON 路径")
     p.add_argument("--summary-md", metavar="PATH", default="", help="汇总统计报表 Markdown 路径")
     p.add_argument("--failed-csv", metavar="PATH", default="", help="失败地址 CSV 路径")
+    p.add_argument("--log-file", metavar="PATH", default="",
+                   help="结构化 JSON Lines 日志写入文件（显式开关；默认不落盘）")
     p.add_argument("--version", action="version", version=f"qrisk batch {QRISK_VERSION}")
     return p
 
@@ -292,6 +295,7 @@ def _write_csv(path: str | None, rows: list[dict], append: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    slog.configure(level="info", path=args.log_file or None)
     try:
         cfg = load_config(path=args.config or None)
     except ConfigError as exc:
