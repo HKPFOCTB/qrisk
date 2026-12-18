@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from .errors import QRiskError
+
 RULESET_VERSION = "0.3.1"
 RULESET_UPDATED = "2026-12-12"
 
@@ -20,7 +22,7 @@ RULESET_COMPONENTS = {
 }
 
 
-class RulesetMismatchError(ValueError):
+class RulesetMismatchError(QRiskError, ValueError):
     """报告中的规则版本与代码内版本不一致。"""
 
 

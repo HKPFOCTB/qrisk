@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+from .errors import QRiskError
+
 import abc
 import threading
 import time
@@ -37,7 +39,7 @@ _FAILURE_THRESHOLD = 2
 _COOLDOWN_SECONDS = 30.0
 
 
-class DataSourceUnavailableError(RuntimeError):
+class DataSourceUnavailableError(QRiskError, RuntimeError):
     """所有候选数据源均不可用；此时绝不输出风险结论。"""
 
 

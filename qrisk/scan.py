@@ -14,53 +14,13 @@ from typing import TYPE_CHECKING
 
 from .btc import DEFAULT_ESPLORA, scan_btc
 from .cache import CACHE, MemoryCache
+# v0.4 S2：地址校验实现移至纯函数层 core.py，此处再导出保持 v0.3 导入路径兼容
+from .core import InvalidAddressError, detect_chain, resolve_chain
 from .eth import DEFAULT_BLOCKCHAIR, DEFAULT_RPC, scan_eth
 from .models import RiskLevel, ScanResult
-from .utils import address_script, validate_eth_address
 
 if TYPE_CHECKING:
     from .sources import EndpointPool
-
-
-class InvalidAddressError(ValueError):
-    """无法识别或校验失败的链地址。"""
-
-
-def detect_chain(address: str) -> str:
-    """严格识别链类型：0x+40hex → ETH；合法 BTC 前缀 → BTC；否则拒绝。"""
-    a = address.strip()
-    if a.lower().startswith("0x"):
-        validate_eth_address(a)  # 不合格会抛 ValueError
-        return "eth"
-    if a[0] in "13" or a.lower().startswith(("bc1", "tb1", "bcrt1")):
-        return "btc"
-    raise InvalidAddressError(
-        f"无法识别地址类型：{address[:24]!r}（应为 0x... 的 ETH 地址或 BTC 的 1/3/bc1 地址）"
-    )
-
-
-def resolve_chain(address: str, chain: str = "auto") -> str:
-    """按显式 chain 或自动识别确定链类型，并做完整性校验。
-
-    校验失败一律抛 ValueError（含 InvalidAddressError），调用方负责转成
-    友好的错误提示 / 错误 JSON。
-    """
-    address = address.strip()
-    if not address:
-        raise InvalidAddressError("地址为空")
-
-    if chain == "btc":
-        address_script(address)
-        return "btc"
-    if chain == "eth":
-        validate_eth_address(address)
-        return "eth"
-
-    resolved = detect_chain(address)
-    # detect_chain 对 BTC 只做前缀识别，这里补一次 checksum 完整性校验
-    if resolved == "btc":
-        address_script(address)
-    return resolved
 
 
 def scan_address(

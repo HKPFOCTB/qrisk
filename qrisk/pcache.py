@@ -19,6 +19,8 @@
 """
 from __future__ import annotations
 
+from .errors import QRiskError
+
 import json
 import sqlite3
 import threading
@@ -29,7 +31,7 @@ from typing import Any
 from .log import debug, warn
 
 
-class PersistentCacheError(RuntimeError):
+class PersistentCacheError(QRiskError, RuntimeError):
     """持久缓存初始化或后端不可用。"""
 
 

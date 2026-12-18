@@ -13,6 +13,8 @@ TOML 结构见 README 的「配置文件」章节与 `qrisk.toml.example`。
 """
 from __future__ import annotations
 
+from .errors import QRiskError
+
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -31,7 +33,7 @@ _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 
 
-class ConfigError(ValueError):
+class ConfigError(QRiskError, ValueError):
     """配置非法：面向使用者的友好错误（CLI 会转成退出码 2）。"""
 
 
