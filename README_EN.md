@@ -335,7 +335,7 @@ weighting, and the local web demo.
 
 **v0.3.0 is released** (see [CHANGELOG.md](CHANGELOG.md)): config module, data-source refactor with multi-source cross-checks, batch resume & aggregate reports, ruleset version & audit trail, structured logging, and PQC address format recognition. Scope and trade-offs are recorded in [ROADMAP.md](ROADMAP.md) (now a delivery record).
 
-Next: **v0.4 (not started)** — SDK stabilisation, web batch import, audit-package export; longer-term: exposure-path timeline visualisation.
+**v0.4 and beyond (not started, planning drafts)**: SDK stabilisation, audit-grade evidence packages, private-deployment enhancements and ecosystem directions — see [ROADMAP_NEXT.md](ROADMAP_NEXT.md); the v0.4 SDK interface design is in [SDK_SPEC.md](SDK_SPEC.md). Both are **design drafts, not implemented**; v0.3.0 remains the current stable release.
 
 ## License
 
