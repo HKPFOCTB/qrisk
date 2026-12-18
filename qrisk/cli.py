@@ -36,6 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--chain", choices=["auto", "btc", "eth"], default="auto")
     parser.add_argument("--md", metavar="FILE", help="导出 Markdown 报告到指定文件")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出完整结果")
+    parser.add_argument(
+        "--audit-pack", metavar="PATH", default="",
+        help="导出审计级证据包 ZIP（显式开关；含证据快照、数据源标识、版本三元组与哈希）",
+    )
     parser.add_argument("--max-tx", type=int, default=300, help="最多扫描的交易数（默认 300）")
     parser.add_argument("--rpc", default=None, help="以太坊 RPC 端点（默认取配置）")
     parser.add_argument("--esplora", default=None, help="Esplora API 基址（默认取配置）")
@@ -371,6 +375,37 @@ def main() -> int:
         with open(args.md, "w", encoding="utf-8") as f:
             f.write(render_markdown(result))
         print(f"Markdown 报告已保存：{args.md}")
+
+    # v0.4 S4：审计包为显式开关，默认不落盘；失败给出明确错误，不静默吞掉
+    if args.audit_pack:
+        from .auditpack import build_audit_pack
+        try:
+            pack = build_audit_pack(
+                result,
+                args.audit_pack,
+                params={
+                    "chain": args.chain, "max_tx": args.max_tx, "timeout": timeout,
+                    "esplora": esplora, "rpc": rpc,
+                    "offchain_sig_hint": args.offchain_sig_hint,
+                    "config_file": cfg.config_file or "(内置默认)",
+                    "persist_cache": args.persist_cache,
+                    "multi_source": cfg.multi_source_enabled,
+                },
+                sources={
+                    "mode": "multi_source" if pool else "single_source",
+                    "primary": {"esplora": esplora, "evm_rpc": rpc,
+                                "blockchair": cfg.blockchair},
+                    "endpoints": pool.summary() if pool else [],
+                    "disagreements": list(result.source_disagreements),
+                },
+            )
+            # 提示走 stderr：保证 `--json --audit-pack` 组合下 stdout 仍是纯 JSON
+            print(f"审计包已保存：{pack['path']}（result_hash={pack['result_hash'][:16]}…）",
+                  file=sys.stderr)
+        except Exception as exc:
+            from .log import error
+            error(f"审计包生成失败：{exc}")
+            return 2
 
     return 0
 
