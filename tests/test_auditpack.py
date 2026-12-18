@@ -1,6 +1,7 @@
 """v0.4 S4：审计包结构、哈希口径与校验。"""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -160,18 +161,13 @@ class TestCliFlag(unittest.TestCase):
             with mock.patch("sys.argv", argv), \
                  mock.patch("qrisk.cli.load_config") as cfg, \
                  mock.patch("qrisk.cli.scan_address", return_value=_result()), \
-                 contextlib_redirect(buf):
+                 contextlib.redirect_stdout(buf):
                 cfg.return_value = _fake_cfg()
                 rc = main()
             self.assertEqual(rc, 0)
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["risk"], "HIGH")
             self.assertTrue(auditpack.verify_audit_pack(dest)["ok"])
-
-
-def contextlib_redirect():
-    import contextlib
-    return contextlib.redirect_stdout(io.StringIO())
 
 
 def _fake_cfg():
