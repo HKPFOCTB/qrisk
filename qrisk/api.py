@@ -41,7 +41,7 @@ __all__ = [
     # 四步
     "validate_address", "detect_chain", "resolve_chain", "scan_address",
     "assess_btc", "assess_eth", "assess_confidence", "recommendations",
-    "result_payload", "assert_ruleset_match",
+    "result_payload", "assert_ruleset_match", "versions",
     # 版本三元组
     "SDK_API_VERSION", "SOFTWARE_VERSION", "RULESET_VERSION", "SDK_API_UPDATED",
     # 公开类型

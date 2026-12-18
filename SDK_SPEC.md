@@ -78,13 +78,15 @@ def resolve_chain(address: str, chain: str = "auto") -> str: ...   # 再导出
 ```python
 def assess_btc(address_type, has_balance, exposures, spent_count=0,
                evidence_incomplete=False) -> tuple[RiskLevel, list[str]]: ...
-def assess_eth(has_balance, has_exposure, is_contract,
-               evidence_incomplete=False, offchain_sig_hint=False) -> tuple[RiskLevel, list[str]]: ...
+def assess_eth(has_balance, recovered_pubkeys, is_contract,
+               offchain_sig_hint=False, evidence_incomplete=False) -> tuple[RiskLevel, list[str]]: ...
 def assess_confidence(result: ScanResult) -> ConfidenceAssessment: ...
 def recommendations(result: ScanResult) -> list[MigrationTip]: ...
 ```
 
 这一层是「拆出独立核心库」的实际落点：下游若已有自己的链上数据与索引，可以**只装核心依赖、完全离线**地得到与 qrisk 一致的判定、置信度和建议。
+
+> **S3 契约复核修正**：设计稿初版把 `assess_eth` 写成 `(has_balance, has_exposure, is_contract, evidence_incomplete=False, offchain_sig_hint=False)`，与 `qrisk/risk.py` 实际签名不符。以**代码为准**修正为上面这行（第 2 参数是 `recovered_pubkeys`，两个布尔默认参数顺序为 `offchain_sig_hint` → `evidence_incomplete`）。S3 的 `contract.py` 冻结清单直接由 `inspect.signature` 生成形状快照，避免文档与代码再次漂移。
 
 ### 3.3 在线扫描（保持 v0.3 签名，仅允许追加可选参数）
 

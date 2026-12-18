@@ -252,8 +252,28 @@ def handle_web_command(argv: list[str]) -> int:
     )
 
 
+def handle_contract_command(argv: list[str]) -> int:
+    """v0.4 S3：打印 SDK 契约快照校验结果（不触发任何扫描）。"""
+    import argparse
+    p = argparse.ArgumentParser(prog="qrisk contract", description="校验 SDK 契约快照")
+    p.parse_args(argv)
+    from .api import versions
+    from .contract import verify_contract
+    try:
+        result = verify_contract()
+    except ValueError as exc:
+        print(f"[contract] 契约校验失败：{exc}", file=sys.stderr)
+        return 2
+    for k, v in versions().items():
+        print(f"  {k:20s} = {v}")
+    print(f"  contract              = OK ({result['checks']} 项冻结校验通过)")
+    return 0
+
+
 def main() -> int:
-    # 子命令分发：qrisk cache / web / config / batch 不经过单地址扫描
+    # 子命令分发：qrisk cache / web / config / batch / contract 不经过单地址扫描
+    if len(sys.argv) > 1 and sys.argv[1] == "contract":
+        return handle_contract_command(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "cache":
         return handle_cache_command(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "web":
