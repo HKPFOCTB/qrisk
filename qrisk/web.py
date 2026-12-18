@@ -30,7 +30,9 @@ from .report import result_payload
 from .scan import InvalidAddressError, resolve_chain, scan_address
 from .sources import DataSourceUnavailableError
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+# v0.4 S5：静态资源移入包内，wheel 安装也能带上；保留源码树旧路径作回退。
+_PACK_STATIC = Path(__file__).resolve().parent / "static"
+STATIC_DIR = _PACK_STATIC if _PACK_STATIC.is_dir() else Path(__file__).resolve().parent.parent / "static"
 
 # 单次扫描的总超时上限（秒）。上游每个请求自带 timeout，这里再兜一层，
 # 避免索引源偶发挂起导致页面一直转圈。

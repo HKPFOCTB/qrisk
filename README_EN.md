@@ -1,4 +1,4 @@
-# qrisk — On-Chain Quantum Risk Scanner (v0.2.0)
+# qrisk — On-Chain Quantum Risk Scanner (v0.4.0)
 
 > **What it does:** feed in a BTC / ETH address, get a risk rating of its **public-key exposure surface** plus reproducible evidence.
 > **Scope:** research & evaluation tool only — not an attack tool, not a security audit, and it makes no prediction about when quantum attacks will arrive.
@@ -290,9 +290,35 @@ Errors are always `{"error": {"code", "message", "hint"}}` with codes
 Full cases, expected risk results and edge cases are in [TESTS.md](TESTS.md):
 
 ```bash
-# Unit tests (109: 47 from v0.2 + 62 from v0.3; breakdown in TESTS.md)
+# Unit tests (148: 47 from v0.2 + 62 from v0.3 + 39 from v0.4; breakdown in TESTS.md)
 python3 -m unittest discover -s tests -v
 ```
+
+## SDK & audit-grade evidence package (v0.4)
+
+Once installed, qrisk is usable as a library; the core layer is network-free and config-free:
+
+```bash
+pip install -e .        # 5 core deps; optional web: pip install -e ".[web]"
+qrisk contract         # verify the SDK contract snapshot and the three versions
+```
+
+```python
+from qrisk import api
+info = api.validate_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+payload = api.result_payload(api.scan_address(info.address))
+print(api.versions())   # software_version / sdk_api_version / ruleset_version
+```
+
+See [SDK_SPEC.md](SDK_SPEC.md) for the interface contract. `qrisk.api` is the stable facade; `qrisk.core` is a reusable offline pure-function layer (risk / confidence / migration / payload). All native errors inherit `QRiskError` while keeping `ValueError` / `RuntimeError` compatibility. Three independent versions: `__version__` (software), `SDK_API_VERSION` (interface contract), `RULESET_VERSION` (rules).
+
+**Audit package** (off by default, explicit opt-in):
+
+```bash
+qrisk 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa --audit-pack /path/to/pack.zip
+```
+
+The ZIP contains `manifest.json`, `result.json`, `evidence/`, `sources.json`, `HASHES.sha256` and `README.txt`; `result_hash` is computed from canonical JSON (excluding `scanned_at`) and `qrisk.auditpack.verify_audit_pack(path)` checks hash consistency. **"Reproducible" means *recomputable conclusion + verifiable evidence*, not identical reruns** — public-node lag/reorgs, balance changes and source switching all cause legitimate differences. The package carries the same disclaimer, contains no private keys / signatures / transaction construction, and is never uploaded; you manage retention and file permissions. The save notice goes to stderr so `--json --audit-pack` keeps stdout as pure JSON.
 
 ## Ruleset version & audit trail (v0.3)
 
@@ -335,7 +361,9 @@ weighting, and the local web demo.
 
 **v0.3.0 is released** (see [CHANGELOG.md](CHANGELOG.md)): config module, data-source refactor with multi-source cross-checks, batch resume & aggregate reports, ruleset version & audit trail, structured logging, and PQC address format recognition. Scope and trade-offs are recorded in [ROADMAP.md](ROADMAP.md) (now a delivery record).
 
-**v0.4 and beyond (not started, planning drafts)**: SDK stabilisation, audit-grade evidence packages, private-deployment enhancements and ecosystem directions — see [ROADMAP_NEXT.md](ROADMAP_NEXT.md); the v0.4 SDK interface design is in [SDK_SPEC.md](SDK_SPEC.md). Both are **design drafts overall**; step S1 of the SDK spec (packaging and public API surface) has landed, but **no v0.4 release exists yet** — v0.3.0 remains the current stable release.
+**v0.4.0 is released** (see [CHANGELOG.md](CHANGELOG.md)): SDK stabilisation, contract snapshot, audit-grade evidence package, wheel static-page packaging. The implemented spec is [SDK_SPEC.md](SDK_SPEC.md) (S1–S5 all delivered).
+
+**v0.5 and beyond (planning only, not implemented)**: private web deployment enhancements, extended risk dimensions, ecosystem directions — see [ROADMAP_NEXT.md](ROADMAP_NEXT.md). That document is a **planning draft**, not a description of shipped features.
 
 ## License
 

@@ -1,4 +1,4 @@
-# qrisk — 链上量子风险扫描工具 (v0.2.0)
+# qrisk — 链上量子风险扫描工具 (v0.4.0)
 
 > 定位：输入 BTC / ETH 地址，输出该地址**公钥暴露面**的风险评级与可复核证据。
 > 本工具仅为研究评估工具，不是攻击工具、不是安全审计报告，不预测量子攻击发生时间。
@@ -289,7 +289,7 @@ qrisk web --port 8765 --min-interval 1.5
 完整测试用例、预期风险结果与边界清单见 [TESTS.md](TESTS.md)：
 
 ```bash
-# 单元测试（109 项：v0.2 的 47 项 + v0.3 的 62 项；分解见 TESTS.md）
+# 单元测试（148 项：v0.2 的 47 + v0.3 的 62 + v0.4 的 39；分解见 TESTS.md）
 python3 -m unittest discover -s tests -v
 
 # 13 条风险规则分支测试（纯逻辑，无需网络）
@@ -311,6 +311,32 @@ assert all(g == w for _, g, w in cases)
 print(f"{len(cases)}/{len(cases)} passed")
 PY
 ```
+
+## SDK 与审计级证据包（v0.4）
+
+安装后可直接作为库调用，核心层零网络、零配置：
+
+```bash
+pip install -e .        # 核心 5 依赖；Web 可选：pip install -e ".[web]"
+qrisk contract          # 校验 SDK 契约快照与三个独立版本
+```
+
+```python
+from qrisk import api
+info = api.validate_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+payload = api.result_payload(api.scan_address(info.address))
+print(api.versions())   # software_version / sdk_api_version / ruleset_version
+```
+
+接口契约见 [SDK_SPEC.md](SDK_SPEC.md)。`qrisk.api` 是稳定门面，`qrisk.core` 是可离线复用的纯函数层（判定 / 置信度 / 迁移建议 / 载荷）；异常统一继承 `QRiskError`，同时保留 `ValueError` / `RuntimeError` 兼容。三个版本互相独立：`__version__`（软件）、`SDK_API_VERSION`（接口契约）、`RULESET_VERSION`（判定规则）。
+
+**审计包**（默认关闭，显式开关）：
+
+```bash
+qrisk 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa --audit-pack /path/to/pack.zip
+```
+
+ZIP 含 `manifest.json`、`result.json`、`evidence/`、`sources.json`、`HASHES.sha256`、`README.txt`；`result_hash` 由规范化 JSON（去掉 `scanned_at`）计算，可用 `qrisk.auditpack.verify_audit_pack(path)` 校验哈希自洽。**「可复现」= 结论可复算 + 证据可核对，不承诺重跑必然得到同一结果**（公共节点滞后 / 重组、余额变动、数据源切换都会造成差异）。包内附同源免责，不含私钥 / 签名 / 交易构造，不自动上传；生成的归档需自行管理留存与权限。保存提示走 stderr，`--json --audit-pack` 的 stdout 仍是纯 JSON。
 
 ## 规则版本与审计追溯（v0.3）
 
@@ -341,7 +367,9 @@ SQLite / DuckDB 持久缓存、后量子迁移建议、置信度与证据权重�
 
 **v0.3.0 已发布**（见 [CHANGELOG.md](CHANGELOG.md)）：配置模块、数据源重构与多源交叉校验、批量续扫与汇总报表、规则版本与审计追溯、结构化日志、PQC 地址格式识别。实现范围与取舍见 [ROADMAP.md](ROADMAP.md)（已转为已交付记录）。
 
-**v0.4 及以后（待启动，规划稿）**：SDK 稳定化、审计级证据包、私有部署增强、生态底座方向，见 [ROADMAP_NEXT.md](ROADMAP_NEXT.md)；v0.4 第一步的接口规范设计见 [SDK_SPEC.md](SDK_SPEC.md)。以上两文整体为**设计稿**；其中 SDK 规范的 S1（打包与公开 API 面）已落地，但**尚未形成 v0.4 发布版**，当前稳定版本仍是 v0.3.0。
+**v0.4.0 已发布**（见 [CHANGELOG.md](CHANGELOG.md)）：SDK 稳定化、契约快照、审计级证据包、wheel 静态页打包。实现规范见 [SDK_SPEC.md](SDK_SPEC.md)（S1–S5 已全部交付）。
+
+**v0.5 及以后（规划稿，未实现）**：Web 私有部署增强、风险维度扩展、生态底座方向，见 [ROADMAP_NEXT.md](ROADMAP_NEXT.md)；该文为**规划文档**，不代表已交付功能。
 
 ## 开放数据报告
 

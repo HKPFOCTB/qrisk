@@ -24,7 +24,7 @@ def _result() -> ScanResult:
 
 class TestVersions(unittest.TestCase):
     def test_three_versions_independent(self):
-        self.assertEqual(qrisk.__version__, "0.3.0")
+        self.assertEqual(qrisk.__version__, "0.4.0")
         self.assertEqual(api.SDK_API_VERSION, "0.1.0")
         self.assertEqual(api.RULESET_VERSION, "0.3.1")
         self.assertEqual(len({qrisk.__version__, api.SDK_API_VERSION,
@@ -32,7 +32,7 @@ class TestVersions(unittest.TestCase):
 
     def test_versions_helper(self):
         self.assertEqual(api.versions(), {
-            "software_version": "0.3.0",
+            "software_version": "0.4.0",
             "sdk_api_version": "0.1.0",
             "ruleset_version": "0.3.1",
         })

@@ -1,4 +1,4 @@
-# qrisk 测试用例与预期结果（v0.3.0）
+# qrisk 测试用例与预期结果（v0.4.0）
 
 本文档定义可复现的测试用例。**风险等级描述的是「公钥暴露面」，不是被攻击概率**；
 断言的是规则输出，不代表真实世界会被攻击。
@@ -124,7 +124,7 @@ PY
 ### 4.1 持久缓存测试（v0.2，SQLite 默认）
 
 ```bash
-# 单元测试（109 项：v0.2 的 47 项 + v0.3 的 62 项，见第 7 节分解）
+# 单元测试（148 项：v0.2 的 47 项 + v0.3 的 62 项 + v0.4 的 39 项，见第 7/10 节分解）
 python3 -m unittest discover -s tests -v
 
 # 跨进程复用烟测：同一 DB 跑两次，第二次应 100% 命中且风险一致
@@ -321,7 +321,7 @@ curl -sS -o /dev/null -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8765/sca
 | `test_integration.py` | 2 | 多源切换/交叉比对/全挂报错集成冒烟、批量中断续扫端到端 |
 
 ```bash
-# 全量单测（109 项）
+# 全量单测（148 项）
 python3 -m unittest discover -s tests -v
 
 # 配置优先级与非法配置
@@ -400,3 +400,42 @@ cat /tmp/qrisk.jsonl                              # 含 address / source / event
 | 规则版本 | 9 项单测（四输出带版本 + 校验 + 变更文档） |
 | 结构化日志 | 6 项单测（默认静默 + 异常可排查 + Web 观测） |
 | PQC 格式识别 | 6 项单测（样例识别 + 老地址不变 + 标签/建议/红线） |
+| SDK / 核心库（v0.4） | 18 项单测（三版本独立、facade 再导出、异常体系、旧导入路径、core 零网络、`validate_address`） |
+| 契约快照（v0.4） | 10 项单测（冻结清单、漂移检测、签名形状、载荷 17 键、版本随预期变更） |
+| 审计包（v0.4） | 11 项单测（哈希口径、六类文件、免责、篡改检测、`--json` 纯 stdout、CLI 生成） |
+| wheel 打包（v0.4） | 构建 + 隔离 venv 安装：`qrisk/static/*` 可读、`web.STATIC_DIR` 有效、契约校验通过 |
+
+---
+
+## 10. v0.4 新增测试（39 项）
+
+全部可离线运行，扫描器与数据源用桩替换：
+
+| 模块 | 单测数 | 覆盖重点 |
+| --- | --- | --- |
+| `test_api.py` | 18 | 三版本互不相等、`api`/`core` 的 `__all__` 可解析、再导出身份一致、5 个既有异常统一继承 `QRiskError` 且保留 `ValueError`/`RuntimeError`、`qrisk.scan` 旧路径兼容、core 层不打开 socket、`validate_address` 合法/非法/`strict=False` |
+| `test_contract.py` | 10 | `SDK_API_VERSION` 硬编码断言、18 项冻结校验、清单为字面值、`assess_eth` 签名形状、版本/导出/载荷键漂移均抛 `SDKContractError`、规则版本校验与契约互不影响 |
+| `test_auditpack.py` | 11 | `canonical_result` 忽略 `scanned_at`、结论变化改变哈希、六类文件与同源免责、证据字段、`verify_audit_pack()`、篡改检测、两次构建哈希稳定、`--json --audit-pack` stdout 仍为纯 JSON |
+
+```bash
+# 全量单测（148 项）
+python3 -m unittest discover -s tests
+
+# SDK 契约与三版本
+qrisk contract
+python3 -c "import qrisk; print(qrisk.__version__, qrisk.SDK_API_VERSION)"
+
+# 审计包端到端（离线降级数据源）
+QRISK_ESPLORA="https://127.0.0.1:9/api" \
+  python3 -m qrisk 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa \
+  --json --audit-pack /tmp/pack.zip --timeout 2
+python3 -c "from qrisk.auditpack import verify_audit_pack as v; print(v('/tmp/pack.zip'))"
+
+# wheel 打包验证
+pip3 wheel . --no-deps --no-build-isolation -w /tmp/qrisk_wheel
+python3 -m venv --system-site-packages /tmp/qrisk_venv
+/tmp/qrisk_venv/bin/pip install --no-deps --no-index /tmp/qrisk_wheel/*.whl
+/tmp/qrisk_venv/bin/python -c "import importlib.resources as r; print((r.files('qrisk')/'static'/'index.html').is_file())"
+```
+
+**预期**：148 项单测全过；13 条风险规则、`result_payload()` 17 键与批量 CSV 列名顺序不变；Web 与 CLI JSON 除 `scanned_at` 外逐字段一致；`qrisk contract` 输出 18 项冻结校验通过；审计包 `verify_audit_pack()` 返回 `ok=True` 且 `ruleset_match=True`；wheel 内 `qrisk/static/*` 三个文件齐全。

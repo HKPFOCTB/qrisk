@@ -27,3 +27,6 @@ include = ["qrisk*"]
 
 [tool.setuptools]
 include-package-data = false
+
+[tool.setuptools.package-data]
+qrisk = ["static/*.html", "static/*.css", "static/*.js"]

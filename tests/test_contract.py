@@ -72,7 +72,7 @@ class TestDriftDetection(unittest.TestCase):
 class TestVersionsHelper(unittest.TestCase):
     def test_three_independent_versions(self):
         v = api.versions()
-        self.assertEqual(v, {"software_version": "0.3.0",
+        self.assertEqual(v, {"software_version": "0.4.0",
                             "sdk_api_version": "0.1.0",
                             "ruleset_version": "0.3.1"})
         self.assertEqual(len(set(v.values())), 3)

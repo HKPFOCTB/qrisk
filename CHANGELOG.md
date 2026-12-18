@@ -5,6 +5,53 @@
 
 ---
 
+## v0.4.0 — 2026-12-18
+
+**定位**：SDK 化与集成友好版本。把 v0.3 已有的隐式契约**显式化、版本化、可安装**，并补上机构存档所需的审计证据包。`qrisk/risk.py` 的 13 条风险规则分支**零改动**，`_decide_level` 与迁移建议分级逻辑不变；`report.result_payload()` 仍是唯一序列化入口，17 个既有字段一字未动。
+
+### S1–S5 交付清单
+
+| 步骤 | 能力 | 入口 |
+| --- | --- | --- |
+| S1 | PEP 621 打包：`pyproject.toml`（核心 5 依赖、web/persist extras）、`__init__.py` 公开 API 面 + `__all__`、`qrisk` console script、CLI `--version` | `pip install -e .`、`qrisk --version` |
+| S2 | `qrisk.api` 稳定门面 + `qrisk.core` 纯函数再导出层 + `QRiskError` 异常体系；`SDK_API_VERSION = 0.1.0`；`validate_address()` / `AddressInfo` | `import qrisk`、`from qrisk import api, core` |
+| S3 | 契约快照与漂移检测：冻结 10 个签名、6 个公开 dataclass 字段集、`result_payload()` 17 键、`api.__all__`；`qrisk contract` 子命令 | `qrisk/contract.py` |
+| S4 | 审计级证据包 `--audit-pack PATH`：ZIP 含 manifest / result / evidence / sources / HASHES / README，规范化 `result_hash` 与 `pack_hash`，`verify_audit_pack()` | `qrisk/auditpack.py` |
+| S5 | `static/` 移入包内 + `package-data`，wheel 安装亦可提供本地 Web 页；双语文档、TESTS.md、全量回归 | `qrisk/static/` |
+
+**契约复核修正两处**：SDK 设计稿初版的 `assess_eth` 参数名/顺序与代码不符（以 `risk.py` 为准：`recovered_pubkeys`、`offchain_sig_hint` 在 `evidence_incomplete` 前）；`static/` 原在包外，wheel 不带静态页，已在 S5 修正。
+
+### 兼容性与显式开关
+
+- CLI / CSV / JSON / Markdown / Web 输出与 v0.3 逐字段一致（Web 与 CLI JSON 除 `scanned_at` 外相同）；批量 CSV 列名与顺序不变。
+- 三个版本**互相独立**：`__version__ = 0.4.0`（软件）、`SDK_API_VERSION = 0.1.0`（接口契约）、`RULESET_VERSION = 0.3.1`（判定规则，未变）。
+- `qrisk.core` 零网络、零配置；`import qrisk` 不触发 `web` / `batch` 等可选依赖；既有导入路径（含 `qrisk.scan.detect_chain` 等）全部保持可用。
+- 异常统一继承 `QRiskError`，同时保留 `ValueError` / `RuntimeError` 多重继承，v0.3 的 `except ValueError` 代码不受影响。
+- **`--audit-pack` 默认关闭**：显式开关、提示文件留存风险；不含私钥/签名/交易构造、不自动上传、不附加调用方身份标签。保存提示走 stderr，保证 `--json --audit-pack` 的 stdout 仍是纯 JSON。
+- **Web 原则不变**：仅 `127.0.0.1`、进程内 `MemoryCache`、不落盘、不保存输入地址与结果；移动 `static/` 只是打包位置变化，不改变运行行为。
+
+### 依赖
+
+核心依赖未变：Python 3.10+（3.11 验证）、`requirements.txt` 5 个直接依赖、`requirements-lock.txt` 27 个固定版本继续适用。新增能力全部使用标准库（`inspect` / `dataclasses` / `zipfile` / `hashlib` / `tomllib`）；`pyproject.toml` 的 `web` / `persist` extras 对齐 `requirements-web.txt` 与可选 DuckDB。`pip install -e .` 会按范围约束重新解析传递依赖（实测 `pycryptodome` 4.3.0 → 3.24.1，与 lock 文件已记录取舍一致），精确复现请用 `pip install -r requirements-lock.txt` 后再 `pip install -e . --no-deps`。无需 API Key。
+
+### 公共节点局限性与风险提示
+
+- 沿用 v0.3 全部口径：Esplora 约 25 笔上限、Blockchair 限额与滞后、公共 RPC 速率限制；**多数据源只提升可用性，不提升判定准确性**；结果以自建全节点索引为准。
+- 审计包的「可复现」= **结论可复算 + 证据可核对**，**不承诺重跑必然得到同一结果**（重组 / 余额变动 / 数据源切换都会造成差异）。包内 `README.txt` 与 `manifest.json` 明确写出此口径与免责。
+- `evidence/` 是**扫描结果中的暴露证据记录**（txid / mechanism / pubkey_hex / verified），不含可重放的原始交易体；`sources.json` 记录端点最终状态与分歧，健康探测/熔断事件在结构化日志（`--log-file`）中。
+
+### 免责声明
+
+沿用五条红线不变：仅学术与安全研究、不预测 Q-Day；评级描述**暴露面**而非被攻击概率；非正式安全审计报告；PQC 也有密码假设风险、不存在绝对量子安全；不托管私钥、不构造交易、禁止非法用途。
+
+### 验证
+
+单测 **148/148**（v0.3 的 109 项 + v0.4 的 39 项：SDK/api 18 + 契约 10 + 审计包 11）；风险规则 13/13；契约快照 18 项冻结校验；`qrisk contract`、CLI 文本/JSON/MD、CSV 批量、持久缓存、`cache clear`、Web HTTP 烟测（含 `/static/*`）、配置优先级、多源切换、批量续扫、四份输出 `ruleset_version`、`--audit-pack` 端到端与 `verify_audit_pack()`、wheel 构建 + 隔离 venv 安装验证全部通过。
+
+> **English summary:** v0.4.0 is an SDK/integration release. It adds PEP 621 packaging with a public `__init__` API surface and console script (S1), a stable `qrisk.api` facade plus `qrisk.core` pure-function re-export layer and a unified `QRiskError` hierarchy (S2), a contract snapshot with drift detection and the `qrisk contract` command (S3), and an opt-in `--audit-pack` ZIP with a canonical `result_hash`, `pack_hash` and `verify_audit_pack()` (S4); S5 moves `static/` into the package so wheels serve the local web page too. Three independent versions: software `0.4.0`, SDK contract `0.1.0`, ruleset `0.3.1` (unchanged). The 13 risk rules, `_decide_level`, and the 17 existing `result_payload()` fields are untouched; CLI/CSV/JSON/Markdown/Web outputs are field-identical to v0.3. "Reproducible" explicitly means *recomputable conclusion + verifiable evidence*, **not** identical reruns. Core deps unchanged; all new code uses the standard library. Verified: 148/148 unit tests, 13/13 risk rules, 18 contract checks, full CLI/Web/CSV/cache/config/batch/audit-pack regression and wheel install in an isolated venv. Same red-line disclaimer as v0.3.0.
+
+---
+
 ## v0.3.0 — 2026-12-12
 
 **定位**：可靠性与可用性版本——加固数据源、批量扫描、配置化、规则可追溯。`qrisk/risk.py` 的 13 条风险规则分支**零改动**，置信等级决策（`_decide_level`）与迁移建议分级逻辑不变；所有输出仍由 `report.result_payload()` 同源生成。

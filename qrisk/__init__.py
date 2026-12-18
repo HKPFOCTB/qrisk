@@ -7,7 +7,7 @@ web / batch 等可选依赖，保证只安装核心依赖时 ``import qrisk`` �
 稳定门面见 ``qrisk.api``，纯函数核心库见 ``qrisk.core``。
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .api import SDK_API_VERSION
 from .core import AddressInfo, validate_address
