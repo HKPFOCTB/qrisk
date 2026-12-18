@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__ as QRISK_VERSION
 from . import slog
 from .cache import MemoryCache
 from .config import ConfigError, load_config
@@ -31,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="注意：本工具不存储私钥、不构造交易、不预测攻击时间。",
     )
     parser.add_argument("address", help="BTC 或 ETH 地址")
+    parser.add_argument("--version", action="version", version=f"qrisk {QRISK_VERSION}")
     parser.add_argument("--chain", choices=["auto", "btc", "eth"], default="auto")
     parser.add_argument("--md", metavar="FILE", help="导出 Markdown 报告到指定文件")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出完整结果")

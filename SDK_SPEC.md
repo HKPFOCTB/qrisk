@@ -1,6 +1,6 @@
 # qrisk v0.4 SDK 接口规范（设计稿，未实现）
 
-> **状态**：设计稿，**尚未编码**。v0.3.0 是当前稳定版本，见 [CHANGELOG.md](CHANGELOG.md)；v0.4 的范围对齐见 [ROADMAP_NEXT.md](ROADMAP_NEXT.md)。
+> **状态**：设计稿；**S1（打包）已按本规范实现，S2–S5 未实现**。v0.3.0 仍是当前稳定发布版，见 [CHANGELOG.md](CHANGELOG.md)；v0.4 的范围对齐见 [ROADMAP_NEXT.md](ROADMAP_NEXT.md)。
 > **目标**：把 qrisk 从「自用 CLI」变成「可被外部集成的标准化组件」。核心手段是**把已经存在的隐式契约显式化、版本化、可安装**，而不是推倒重来拆一个平行代码库。
 > **红线**：本规范只涉及只读评估接口的封装；不处理私钥、不构造或广播交易、不提供托管与迁移执行、不承诺绝对量子安全、不预测 Q-Day。
 
@@ -60,11 +60,18 @@ qrisk.api              稳定 facade（对外唯一入口，带 SDK_API_VERSION�
 ### 3.1 校验与解析（纯函数，无网络）
 
 ```python
-def validate_address(address: str, chain: str = "auto") -> AddressInfo: ...
-def detect_chain(address: str) -> str: ...                 # 现有 resolve_chain 语义
+def validate_address(address: str, chain: str = "auto",
+                      strict: bool = True) -> AddressInfo: ...
+def detect_chain(address: str) -> str: ...      # 再导出 scan.detect_chain，行为不变
+def resolve_chain(address: str, chain: str = "auto") -> str: ...   # 再导出
 ```
 
-`AddressInfo`（新增 dataclass，字段只增不减）：`address`、`chain`、`address_type`、`witness_version`（可选）、`valid`、`reason`。校验失败**返回结构**或抛 `InvalidAddressError` 由 `strict=True` 决定——默认抛异常，与现有 CLI 行为一致。
+`AddressInfo`（新增 dataclass，字段只增不减）：`address`、`chain`、`address_type`、`witness_version`（可选）、`valid`、`reason`。
+
+- `strict=True`（**默认**）：校验失败抛 `InvalidAddressError`，与现有 CLI / Web 行为一致。
+- `strict=False`：不抛异常，返回 `AddressInfo(valid=False, reason=...)`，供批量导入等场景逐条收集错误。
+
+**层级关系（避免实现时重复校验或漏校验）**：现有 `scan.detect_chain()` 只做链类型识别（`0x`→eth、BTC 合法前缀→btc），**不做 checksum 完整性校验**；`scan.resolve_chain()` 在自动识别后补调 `utils.address_script()` 做完整性校验。`validate_address()` 必须复用 `resolve_chain()`，不得另写一套前缀判断；`address_type` / `witness_version` 由 `utils.address_script()` / `utils.bech32_decode()` 取得。
 
 ### 3.2 离线判定层（用户自带证据，不触发任何网络请求）
 
@@ -121,14 +128,24 @@ class SDKContractError(QRiskError, ValueError): ...        # 新增：契约校�
 
 | 版本 | 载体 | 含义 | 触发变更 |
 | --- | --- | --- | --- |
-| `__version__` | `qrisk/__init__.py` | 软件发布版本（如 `0.4.0`） | 任何发布 |
+| `__version__` | `qrisk/__init__.py` | 软件发布版本 | 任何发布 |
 | `SDK_API_VERSION` | `qrisk/api.py` | **对外接口契约**版本 | facade 签名、公开 dataclass 字段、公开 schema、异常语义变化 |
 | `RULESET_VERSION` | `qrisk/ruleset.py` | 风险 / 置信 / 迁移**规则**版本 | 判定逻辑、置信映射、迁移建议文案变化，需同步更新 [ruleset-changes.md](ruleset-changes.md) |
 
+**起始值（三条序列独立，不得对齐成同一个数）**：
+
+| 序列 | v0.3.0 当前值 | v0.4 起始值 |
+| --- | --- | --- |
+| `__version__` | `0.3.0` | `0.4.0.dev0` → 发布时 `0.4.0` |
+| `SDK_API_VERSION` | 不存在 | **`0.1.0`**（独立序列，刻意不叫 `0.4.0`，避免与软件版本混淆） |
+| `RULESET_VERSION` | `0.3.1` | `0.3.1` 不变（S1–S4 均不改判定逻辑） |
+
+`SDKContractError` 的触发场景明确为：契约快照校验发现 facade 签名、公开 dataclass 字段集合或 `result_payload()` 键集合与冻结清单不一致，而 `SDK_API_VERSION` 未同步提升。
+
 **兼容承诺**：
 
-- `result_payload()` 仍是唯一序列化入口，CLI / Web / CSV / SDK 不得出现第二套实现；新字段只能追加在末尾（v0.3 追加 `ruleset_version` 即按此规则）。
-- `SDK_API_VERSION` 在 1.0 前采用 `0.x`：minor 允许破坏性变更，但必须同时给出 CHANGELOG 条目 + 迁移说明 + 一个 minor 的弃用期；**1.0 之后主版本变动才允许破坏**。
+- `result_payload()` 仍是唯一序列化入口，CLI / Web / CSV / SDK 不得出现第二套实现。区分两种载体：JSON **dict 字段只增、不改名、不删**；批量 **CSV 新列追加在末尾**（v0.3 的 `ruleset_version` 即按此规则），旧脚本按列名读取不受影响。
+- `SDK_API_VERSION` 在 1.0 前采用 `0.x`：**破坏性变更只允许发生在 minor**，且必须在前一个 minor 已 `DeprecationWarning` 标记弃用，同时给出 CHANGELOG 条目 + 迁移说明；**1.0 之后主版本变动才允许破坏**。
 - 弃用函数保留至少一个 minor，并 `DeprecationWarning`；不允许静默删除。
 - 规则版本校验是**加载时**校验：`assert_ruleset_match(payload)` 不匹配即抛 `RulesetMismatchError`，避免用旧规则版本解释新报告。
 - 文档口径：`SDK_API_VERSION` 与 `RULESET_VERSION` 写入每份审计包与汇总报表，使「同一份结论是用哪套接口、哪套规则算出来的」可追溯。
@@ -137,27 +154,48 @@ class SDKContractError(QRiskError, ValueError): ...        # 新增：契约校�
 
 ## 5. 打包与安装
 
-新增 `pyproject.toml`（PEP 621 / setuptools），不引入任何**新的核心运行时依赖**（核心仍是 `requirements.txt` 的 5 个）：
+新增 `pyproject.toml`（PEP 621 / setuptools），**可直接落地**，不引入任何新的核心运行时依赖（与 `requirements.txt` 的 5 个逐字一致）：
 
 ```toml
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "qrisk"
-# version 动态读取 qrisk.__version__
+dynamic = ["version"]
+description = "On-chain quantum exposure scanner (research use only)"
 requires-python = ">=3.10"
-dependencies = ["requests>=2.28", ...]   # 与 requirements.txt 保持一致
+dependencies = [
+  "requests>=2.28", "eth-account>=0.11", "eth-keys>=0.4",
+  "eth-utils>=2.1", "rlp>=4.0",
+]
 
 [project.optional-dependencies]
-web = ["fastapi", "uvicorn", "httpx"]    # 对齐 requirements-web.txt
-persist = ["duckdb"]                     # 可选持久缓存后端
-dev = ["pytest", ...]
+web = ["fastapi>=0.100", "uvicorn>=0.23", "httpx>=0.24"]
+persist = ["duckdb"]
 
 [project.scripts]
 qrisk = "qrisk.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "qrisk.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["qrisk*"]
+
+[tool.setuptools]
+include-package-data = false
 ```
 
-- `qrisk/__init__.py` 改为导出 facade 与三个版本号，但**不导入 `web` / `batch` 等可选依赖**，保证 `import qrisk` 在只装核心依赖时可用。
-- `static/` 通过 package-data 或保留源码树方式处理；Web 仍仅 `127.0.0.1`，打包不改变这一原则。
-- 验收：`pip install -e .` 后在新目录执行 `python -c "import qrisk; print(qrisk.SDK_API_VERSION)"` 成功，且 `qrisk --version` 与 `__version__` 一致。
+配套约束：
+
+- `__init__.py` 在 **S1 只导出 v0.3 已有的稳定符号并加 `__all__`**（`__version__`、`RULESET_VERSION`、`ScanResult`、`RiskLevel`、`detect_chain`、`resolve_chain`、`scan_address`、`result_payload`、`assert_ruleset_match`、`InvalidAddressError`）。**不预先导出 S2 才存在的 `qrisk.api` facade 或 `SDK_API_VERSION`**——导出不存在的符号会让下游在 0.4 早期就踩空。`import qrisk` 不得触发 `web` / `batch` 等可选依赖。
+- **CLI 入口点语义**：`cli.main()` 返回 `int`，console_scripts 由 `sys.exit(main())` 消费；退出码 `0` 成功 / `2` 校验或配置错误 / `2` 扫描失败，与 `python -m qrisk` 完全一致。
+- **`static/` 的已知边界**：`web.py` 用 `STATIC_DIR = Path(__file__).resolve().parent.parent / "static"` 定位，该目录在 `qrisk/` 包**之外**。editable install（`pip install -e .`）下路径仍指向源码树，Web 可用；**wheel 安装不会带上它**，`qrisk web` 会缺静态页。因此 S1 的打包目标是「可安装、可 import、CLI 可用」，**wheel 完整打包 `static/` 留到 S5**，并在 S1 的单测里锁定这一已知边界，避免被误报为回归。Web 仍仅 `127.0.0.1`。
+- `[project.optional-dependencies]` 与 `requirements-web.txt`、`requirements-lock.txt` 的口径一致：核心 5 依赖锁定不变，Web / DuckDB 均为可选、不进核心锁定文件。
+- **CLI `--version` 补齐**：v0.3 只有 `qrisk batch --version` / `scripts/batch_scan.py --version`，主 CLI 无 `--version`，导致 S1 的入口点验收命令不成立。S1 在 `build_parser()` 加一行 `action="version"`，取值直接读 `__version__`，与 `importlib.metadata.version("qrisk")` 一致；不改退出码体系、不改任何既有参数。
+- **传递依赖解析提示**：`pip install -e .` 会让 pip 按 5 个范围约束**重新解析传递依赖**（实测把 `pycryptodome` 由 `4.3.0` 解析为 `3.24.1`，因 `eth-keyfile<4` 的约束；109 项单测在该环境下仍全绿）。这与 `requirements-lock.txt` 已记录的取舍一致，不是回归。需要精确复现时用 `pip install -r requirements-lock.txt`，再 `pip install -e . --no-deps`。
 
 ---
 
@@ -180,7 +218,7 @@ audit-pack-<UTC时间戳>-<address前8位>.zip
 - `canonical_result` = `result_payload()` 去掉 `scanned_at` 后按键排序、`ensure_ascii=False`、`separators=(",", ":")` 序列化的 UTF-8 字节。
 - `result_hash` = `sha256(canonical_result)`，用于**比对结论是否一致**，不受扫描时间影响。
 - `result.json` 完整文件哈希单独记录，用于**完整性校验**（含时间戳与免责文本）。
-- `HASHES.sha256` 逐文件列出；`pack_hash` 为除 `HASHES.sha256` 外所有文件按路径排序后内容拼接的哈希。
+- `HASHES.sha256` 逐文件列出，并单列 `result_hash` 与 `pack_hash` 两行；`pack_hash` = 除 `HASHES.sha256` **自身**外所有文件按路径排序、内容顺序拼接后的 sha256（不含 `HASHES.sha256`，避免自引用）。
 
 ### 6.3 「可复现」的准确定义（重要红线修正）
 
@@ -198,11 +236,25 @@ audit-pack-<UTC时间戳>-<address前8位>.zip
 
 | 步骤 | 内容 | 验收 |
 | --- | --- | --- |
-| S1 | `pyproject.toml` + `__init__.py` 导出 + `qrisk` 入口点 | `pip install -e .` 后可 import；核心依赖数不变 |
-| S2 | `qrisk/api.py` facade + `qrisk/core.py` 再导出 + `QRiskError` 异常体系 | 109 项单测零回归；旧导入路径全部仍可用 |
-| S3 | `SDK_API_VERSION` + 兼容 / 弃用策略 + 契约测试 | 单测断言版本号随预期变更；签名快照测试 |
+| S1 | `pyproject.toml` + `__init__.py` 导出已有稳定符号与 `__all__` + `qrisk` 入口点 + CLI `--version` 补齐 | 见下方 S1 验收命令；核心依赖数仍为 5；109 项单测零回归；13 条风险规则零改动 |
+| S2 | `qrisk/api.py` facade + `qrisk/core.py` 再导出 + `QRiskError` 异常体系 + `SDK_API_VERSION="0.1.0"` | 109 项单测零回归；旧导入路径全部仍可用；三版本互不相等 |
+| S3 | 兼容 / 弃用策略落地 + 契约快照测试 | 单测断言版本号随预期变更；`inspect.signature` 与冻结 schema 键集合校验 |
 | S4 | `--audit-pack` 与哈希口径 | 固定 fixture 的 `result_hash` 可复现；zip 内 6 类文件齐全、含免责 |
-| S5 | 双语文档 + TESTS.md + 全量回归 + tag/Release | CLI/Web/CSV 输出逐字段不变（除新增字段）；Web 与 CLI JSON 除 `scanned_at` 外一致 |
+| S5 | wheel 打包 `static/`、双语文档 + TESTS.md + 全量回归 + tag/Release | CLI/Web/CSV 输出逐字段不变（除新增字段）；Web 与 CLI JSON 除 `scanned_at` 外一致 |
+
+**S1 验收命令（固定）**：
+
+```bash
+pip install -e .
+python -c "import qrisk; print(qrisk.__version__, sorted(qrisk.__all__))"
+qrisk --version && python -m qrisk config show
+python -m unittest discover -s tests        # 109 项
+python -c "import sys, qrisk; assert 'fastapi' not in sys.modules and 'qrisk.web' not in sys.modules"  # 可选依赖未被 import
+```
+
+补充：新目录下 `import qrisk` 成功（不再需要把仓库加进 `PYTHONPATH`）；`qrisk --version` 与 `__version__` 一致；`python -m qrisk` 与 `qrisk` 入口点退出码一致。
+
+**S1 / S2 边界**：S1 不创建 `qrisk/api.py`、不定义 `SDK_API_VERSION`、不引入 `QRiskError`；只把 v0.3 已有符号显式化，唯一一处 CLI 改动是 `--version`。这样 S1 是纯打包改动，零判定风险，也保证 `__version__` 动态读取不触发可选依赖。
 
 **每一步单独提交、单独验证**，延续 v0.3 的节奏；任何一步导致 13 条风险规则或 `result_payload()` 既有字段变化，视为设计失败并回退。
 
@@ -210,4 +262,4 @@ audit-pack-<UTC时间戳>-<address前8位>.zip
 
 ---
 
-> **English summary (design draft, not implemented):** qrisk is already a library — `risk.assess_btc/assess_eth`, `confidence.assess`, `migration.recommendations`, `report.result_payload` are pure, network-free functions, and CLI/Web/CSV already share one payload. The real gaps are: no `pyproject.toml` (not installable), no public facade/`__all__`, no interface version separate from software and ruleset versions, and a scattered exception hierarchy. The design therefore adds a stable `qrisk.api` facade plus a re-export `qrisk.core` layer **without relocating existing modules or changing the 13 risk rules**, introduces three independent versions (`__version__`, `SDK_API_VERSION`, `RULESET_VERSION`) with an append-only payload policy, unifies exceptions under `QRiskError` (keeping `ValueError`/`RuntimeError` compatibility), and specifies the `--audit-pack` ZIP (manifest, result, evidence, sources, HASHES, README) with a fixed canonical-result hash. "Reproducible" is explicitly defined as *recomputable conclusion + verifiable evidence*, **not** *identical rerun results*, since public nodes lag, reorg and balance changes occur. Red lines unchanged: no private keys, no transactions, no custody, no absolute-safety claims, no Q-Day prediction, local-only web.
+> **English summary (design draft, not implemented):** qrisk is already a library — `risk.assess_btc/assess_eth`, `confidence.assess`, `migration.recommendations`, `report.result_payload` are pure, network-free functions, and CLI/Web/CSV already share one payload. The real gaps are: no `pyproject.toml` (not installable), no public facade/`__all__`, no interface version separate from software and ruleset versions, and a scattered exception hierarchy. The design therefore adds a stable `qrisk.api` facade plus a re-export `qrisk.core` layer **without relocating existing modules or changing the 13 risk rules**, introduces three independent versions (`__version__`, `SDK_API_VERSION`, `RULESET_VERSION`) with an append-only payload policy, unifies exceptions under `QRiskError` (keeping `ValueError`/`RuntimeError` compatibility), and specifies the `--audit-pack` ZIP (manifest, result, evidence, sources, HASHES, README) with a fixed canonical-result hash. "Reproducible" is explicitly defined as *recomputable conclusion + verifiable evidence*, **not** *identical rerun results*, since public nodes lag, reorg and balance changes occur. Red lines unchanged: no private keys, no transactions, no custody, no absolute-safety claims, no Q-Day prediction, local-only web. **S1 (packaging) is implemented against this spec**: `pyproject.toml`, `__init__.py` exports plus `__all__`, the `qrisk` console script, and a CLI `--version` flag; `SDK_API_VERSION` starts at `0.1.0` in S2 and wheel packaging of `static/` is deferred to S5.
